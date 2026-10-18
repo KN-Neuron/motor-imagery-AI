@@ -37,7 +37,7 @@ Przebieg prac, wszystkie wyniki i popełnione błędy: **`docs/lab_notebook.md`*
 Zmienione stare pliki: `train.py` (przekazuje `normalization`, zapisuje metadane), `src/models/eegnet.py`
 (max-norm jako opcja `use_max_norm`), `src/config.py`, `configs/*.yaml` (`normalize` → `normalization`).
 Usunięte: skrypty `*_ba_data.py` itp. (zastąpione przez `src/ba/`), 4 testy importujące nieistniejące moduły.
-Z innych branchy (nie moje): `src/data/augmentation.py`, notebooki EDA/Hjorth, `docs/archive/`.
+Z innych branchy (nie moje): `src/data/augmentation.py` (nieużywany), `notebooks/archive/` (Julia, Paweł), `docs/archive/`.
 
 ### Proponowana kolejność przeglądu (od największego ryzyka)
 

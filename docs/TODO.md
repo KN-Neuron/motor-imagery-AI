@@ -29,9 +29,9 @@
 | Joint grid search — preprocessing × all models (EEGNet + 7 ML) | ✅ |
 | Dawny "best combo 80%" jest niezweryfikowany (patrz `docs/results.md`) | ⚠️ |
 | FBCSP (Filter Bank CSP) | ❌ |
-| Data augmentation (sliding window, noise, warping) | 🔧 notebook `brain_board_augmentation.ipynb`, poza N-LNSO |
+| Data augmentation (sliding window, noise, warping) | 🔧 notebook `notebooks/archive/brain_board_augmentation.ipynb`, poza N-LNSO |
 | Ensemble (voting/stacking of best models) | 🔧 notebook `brain_board_ensemble_subject_based.ipynb`, poza N-LNSO |
-| Feature extraction: Hjorth parameters, kurtosis, variance | 🔧 notebook `hjorth_parameters.ipynb` (CV w obrębie osoby), poza N-LNSO |
+| Feature extraction: Hjorth parameters, kurtosis, variance | 🔧 notebook `notebooks/archive/hjorth_parameters.ipynb` (CV w obrębie osoby), poza N-LNSO |
 | Feature extraction: band powers, spectral entropy, mu/beta ratio | ❌ |
 | Feature extraction: wavelets/STFT → 2D for CNN | ❌ |
 | Feature extraction: connectivity (PLV, coherence) | ❌ |

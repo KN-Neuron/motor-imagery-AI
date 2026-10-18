@@ -1,7 +1,7 @@
 """
 EEG data augmentation utilities.
 
-Three shape-preserving augmentations (ported from brain_board_augmentation.ipynb):
+Three shape-preserving augmentations (ported from notebooks/archive/brain_board_augmentation.ipynb (J. Szymańska)):
   - Gaussian noise scaled per channel std
   - Time warp via cubic spline (subtle stretch / compress)
   - Sliding window epoch extraction (offline, changes epoch length)
