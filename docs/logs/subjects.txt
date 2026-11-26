@@ -1,0 +1,7 @@
+[subjects] dropped 088: no file with sfreq == 160.0 (checked on the actual EDF header)
+[subjects] dropped 092: no file with sfreq == 160.0 (checked on the actual EDF header)
+[subjects] dropped 100: no file with sfreq == 160.0 (checked on the actual EDF header)
+[subjects] kept 102, rejected 0
+[subjects] kept 105, rejected 1
+[subjects] kept 106, rejected 0
+[subjects] rejected 089: excluded by id

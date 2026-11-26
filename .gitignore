@@ -56,3 +56,6 @@ models/*.pt
 # Poetry
 .python-version
 .venv/
+
+# Local benchmark outputs
+results/
