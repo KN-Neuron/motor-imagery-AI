@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import time
 from collections import Counter
 
 import mne
@@ -70,6 +71,7 @@ def _filter(raw: mne.io.BaseRaw, cfg: DatasetConfig) -> None:
 
 
 def _process(rec: RawRecord, name: str, cfg: DatasetConfig, rejected: Counter, eog_reports: list):
+    n_cues, local = len(rec.trials), Counter()
     raw = rec.raw.copy()
     cal = rec.calibration.copy() if rec.calibration is not None else None
     raw = apply_reference(raw, cfg.reference, cfg.montage, name)
@@ -89,20 +91,26 @@ def _process(rec: RawRecord, name: str, cfg: DatasetConfig, rejected: Counter, e
         raise ValueError(f"{name} subject {rec.subject}: {len(events)} cue annotations but "
                          f"{len(rec.trials)} rows in trials")
     lr = np.isin(events[:, 2], (1, 2))
-    rejected["other_class"] += int((~lr).sum())
+    local["other_class"] = int((~lr).sum())
     idx = np.flatnonzero(lr)
     epochs = mne.Epochs(raw, events[idx], {"left_hand": 1, "right_hand": 2}, tmin=cfg.tmin,
                         tmax=cfg.tmax - 1.0 / cfg.sfreq, baseline=None, preload=True, verbose=False)
     keep = idx[epochs.selection]
-    rejected["boundary"] += len(idx) - len(keep)
+    local["boundary"] = len(idx) - len(keep)
     X = epochs.get_data().astype(np.float32)
     y = (events[keep, 2] == 2).astype(np.int64)
     trials = rec.trials.iloc[keep].reset_index(drop=True)
     flag = trials["artifact"].to_numpy(dtype=bool)
     if cfg.reject_artifacts:
-        rejected["artifact"] += int(flag.sum())
+        local["artifact"] = int(flag.sum())
         X, y, trials, flag = X[~flag], y[~flag], trials[~flag].reset_index(drop=True), flag[~flag]
     X = normalize_subject(X, cfg.normalization).astype(np.float32)   # per (subject, session), no labels
+    rejected.update(local)
+    log.info("[%s] S%02d session %-2s | cues %3d -> kept %3d (L %d / R %d), dropped %s | EOG %s%s | %d ch",
+             name, rec.subject, rec.session, n_cues, len(y), int((y == 0).sum()), int((y == 1).sum()),
+             dict(local), report.method,
+             f" fit={report.fit_source}" + (" (FALLBACK: no calibration block)" if report.fell_back else "")
+             if report.fit_source else "", len(raw.ch_names))
     meta = pd.DataFrame({
         "dataset": name, "subject": rec.subject, "subject_uid": f"{name}:{rec.subject:02d}",
         "session": rec.session, "run": trials["run"].astype(str), "trial": trials["trial"].astype(int),
@@ -113,7 +121,13 @@ def _process(rec: RawRecord, name: str, cfg: DatasetConfig, rejected: Counter, e
 def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedData:
     cfg = _config(cfg)
     _validate(name, cfg)
+    t0 = time.time()
+    log.info("[%s] loading | montage=%s reference=%s eog=%s band=%s Hz causal=%s window=%.1f-%.1f s @ %.0f Hz "
+             "norm=%s reject_artifacts=%s", name, cfg.montage, cfg.reference, cfg.eog, tuple(cfg.band),
+             cfg.causal, cfg.tmin, cfg.tmax, cfg.sfreq, cfg.normalization, cfg.reject_artifacts)
     records = get_adapter(name)(cfg)
+    log.info("[%s] adapter returned %d records (%d subjects) in %.0f s; preprocessing...", name, len(records),
+             len({r.subject for r in records}), time.time() - t0)
     if cfg.subjects is not None:
         records = [r for r in records if r.subject in set(cfg.subjects)]
     if not records:
@@ -141,7 +155,11 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
                 "note": next((r.note for r in reports if r.note), "")},
         "rejected": dict(rejected), "reject_artifacts": cfg.reject_artifacts, "n_trials": len(y),
     }
-    log.info("[%s] %d trials, rejected %s", name, len(y), dict(rejected))
+    per_subj = meta.groupby("subject_uid").size()
+    log.info("[%s] DONE in %.0f s: X %s float32, %d subjects, trials/subject min %d / median %d / max %d, "
+             "L %d / R %d, rejected %s, channels %s", name, time.time() - t0, X.shape, len(per_subj),
+             per_subj.min(), int(per_subj.median()), per_subj.max(), int((y == 0).sum()),
+             int((y == 1).sum()), dict(rejected), channels)
     return UnifiedData(X=X, y=y, meta=meta, info=info)
 
 

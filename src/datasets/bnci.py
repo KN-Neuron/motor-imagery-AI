@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+from collections import Counter
+from pathlib import Path
+
 import mne
 import numpy as np
 import pandas as pd
@@ -13,6 +17,16 @@ _A2_EEG = ["Fz", "FC3", "FC1", "FCz", "FC2", "FC4", "C5", "C3", "C1", "Cz", "C2"
            "CP3", "CP1", "CPz", "CP2", "CP4", "P1", "Pz", "P2", "POz"]
 _EOG = ["EOG1", "EOG2", "EOG3"]
 _CLASSES = {1: "left_hand", 2: "right_hand", 3: "feet", 4: "tongue"}
+logger = logging.getLogger(__name__)
+
+
+def _describe(name: str, trials: pd.DataFrame, raw: mne.io.BaseRaw, extra: str = "") -> None:
+    c = Counter(raw.annotations.description)
+    n_art = int(trials.artifact.sum())
+    logger.info("[bnci] %s: %.0f s, %d ch (%d eeg + %d eog), %.0f Hz, trials %d %s, artifacts %d (%.1f%%)%s",
+                name, raw.times[-1], len(raw.ch_names), raw.get_channel_types().count("eeg"),
+                raw.get_channel_types().count("eog"), raw.info["sfreq"], len(trials),
+                dict(sorted(c.items())), n_art, 100 * n_art / max(len(trials), 1), extra)
 
 
 def bnci_paths(dataset: str, subject: int) -> list[str]:
@@ -83,7 +97,13 @@ def _load_2a_session(path: str) -> tuple[mne.io.BaseRaw, pd.DataFrame, mne.io.Ba
     raw.set_annotations(ann[np.isin(ann.description, list(_CLASSES.values()))])
     df = pd.DataFrame(rows, columns=["run", "trial", "artifact"])
     df["trial"] = range(len(df))
-    return raw, df, _calibration(cal_parts)
+    cal_secs = [c.times[-1] for c in cal_parts]       # before concatenation: it extends the first block in place
+    cal = _calibration(cal_parts)
+    cal_txt = (f", EOG calibration {len(cal_secs)} blocks "
+               f"({', '.join(f'{x:.0f}s' for x in cal_secs)})" if cal_secs
+               else ", NO EOG calibration block")
+    _describe(Path(path).name, df, raw, f", {len(trial_parts)} trial runs{cal_txt}")
+    return raw, df, cal
 
 
 def _load_2b_run(run: dict) -> tuple[mne.io.BaseRaw, pd.DataFrame]:
@@ -117,6 +137,7 @@ def load_bci_iv_2b(cfg: DatasetConfig) -> list[RawRecord]:
         for sessions, path in zip(file_sessions, paths):
             for session, run in zip(sessions, read_bnci_mat(path)):
                 raw, trials = _load_2b_run(run)
+                _describe(f"{Path(path).name} session {session}", trials, raw, ", no EOG calibration block")
                 records.append(RawRecord(dataset="bci_iv_2b", subject=int(subject),
                                          session=session, raw=raw, trials=trials))
     return records
