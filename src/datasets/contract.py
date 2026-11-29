@@ -82,7 +82,8 @@ Adapter = Callable[[DatasetConfig], list[RawRecord]]
 
 def register_adapter(name: str, adapter: Adapter) -> None:
     """Register ``adapter(cfg) -> list[RawRecord]`` under ``name`` (tests register synthetic ones)."""
-    raise NotImplementedError
+    from src.datasets.adapters import register_adapter as _register
+    _register(name, adapter)
 
 
 def remove_eog(raw: mne.io.BaseRaw, method: str, *, calibration: mne.io.BaseRaw | None = None,
@@ -91,9 +92,13 @@ def remove_eog(raw: mne.io.BaseRaw, method: str, *, calibration: mne.io.BaseRaw 
     Continuous-signal EOG removal, label-free, BEFORE epoching and normalization. Returns a copy
     without any channel of type eog (and without proxy channels for ``regression_proxy``).
     The reference must already be set. Coefficients are fitted per call (= per subject and session).
+    Implemented in ``src/datasets/eog.py``.
     """
-    raise NotImplementedError
+    from src.datasets.eog import remove_eog as _impl
+    return _impl(raw, method, calibration=calibration, fit=fit, highpass=highpass)
 
 
 def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedData:
-    raise NotImplementedError
+    """Implemented in ``src/datasets/pipeline.py``."""
+    from src.datasets.pipeline import load_dataset as _impl
+    return _impl(name, cfg)
