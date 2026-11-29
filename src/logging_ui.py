@@ -63,7 +63,8 @@ def set_data_source(source: str) -> None:
 class _BadgeFormatter(logging.Formatter):
     """Formats records as ``HH:MM:SS [BADGE] message``; ``colour`` adds ANSI colours to the badge.
 
-    Messages that already contain a badge (``DATA]``) are left untouched.
+    Every line of a (possibly multi-line) message gets the badge; lines that already contain a
+    badge (``DATA]``) are left untouched, so no line is ever double-badged.
     """
 
     def __init__(self, *, colour: bool = False) -> None:
@@ -73,12 +74,12 @@ class _BadgeFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         timestamp = self.formatTime(record, "%H:%M:%S")
         message = record.getMessage()
-        if "DATA]" not in message:
-            source = effective_source(_source.get())
-            badge = data_badge(source)
-            if self.colour:
-                badge = f"{_ANSI[source]}{badge}{_ANSI_RESET}"
-            message = f"{badge} {message}"
+        source = effective_source(_source.get())
+        badge = data_badge(source)
+        if self.colour:
+            badge = f"{_ANSI[source]}{badge}{_ANSI_RESET}"
+        message = "\n".join(line if "DATA]" in line else f"{badge} {line}"
+                            for line in message.split("\n"))
         if record.exc_info:
             message = f"{message}\n{self.formatException(record.exc_info)}"
         return f"{timestamp} {message}"
