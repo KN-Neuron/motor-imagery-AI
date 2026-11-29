@@ -2,8 +2,63 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import mne
+import numpy as np
+import pandas as pd
+from mne.datasets import eegbci
+
+from src.data.loader import find_edf_files
+from src.data.loading import download_dataset, load_raw_subjects
+from src.data.subjects import filter_subjects
 from src.datasets.contract import DatasetConfig, RawRecord
+
+_CUES = {"T1": "left_hand", "T2": "right_hand"}
+
+
+def _prepare_run(raw: mne.io.BaseRaw) -> int:
+    """Standardize channel names, keep only cue annotations (T1/T2), return their count."""
+    eegbci.standardize(raw)
+    ann = raw.annotations
+    keep = [i for i, d in enumerate(ann.description) if d in _CUES]
+    raw.set_annotations(mne.Annotations(
+        ann.onset[keep], ann.duration[keep], [_CUES[ann.description[i]] for i in keep]))
+    return len(keep)
 
 
 def load_physionet(cfg: DatasetConfig) -> list[RawRecord]:
-    raise NotImplementedError
+    runs = list(cfg.physionet_runs)
+    files = (find_edf_files(cfg.data_dir, runs) if cfg.data_dir
+             else download_dataset(desired_runs=runs, exclude=set()))
+    if cfg.subjects is not None:
+        wanted = {int(s) for s in cfg.subjects}
+        files = {sid: p for sid, p in files.items() if int(sid) in wanted}
+
+    raws, trials = {}, {}
+    for sid in sorted(files, key=int):
+        by_run = {Path(f).stem[4:].upper(): f for f in files[sid]}
+        parts, rows = [], []
+        for run in runs:
+            if run not in by_run:
+                continue
+            loaded = load_raw_subjects({sid: [by_run[run]]}, sfreq=cfg.sfreq)
+            if sid not in loaded:
+                continue
+            raw = loaded[sid]
+            n = _prepare_run(raw)
+            parts.append(raw)
+            rows.extend({"run": run, "artifact": False} for _ in range(n))
+        if not parts:
+            continue
+        raw = parts[0] if len(parts) == 1 else mne.io.concatenate_raws(parts)
+        ann = raw.annotations
+        raw.set_annotations(ann[np.isin(ann.description, list(_CUES.values()))])
+        df = pd.DataFrame(rows, columns=["run", "trial", "artifact"])
+        df["trial"] = range(len(df))
+        raws[sid] = raw
+        trials[sid] = df
+
+    kept, _ = filter_subjects(raws, cfg.physionet_exclude, cfg.sfreq)
+    return [RawRecord(dataset="physionet", subject=int(sid), session="0",
+                      raw=raw, trials=trials[sid]) for sid, raw in kept.items()]
