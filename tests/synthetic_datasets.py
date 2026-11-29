@@ -66,7 +66,8 @@ def make_record(dataset: str, subject: int = 1, session: str = "0", n_trials: in
         cal = mne.io.RawArray(cal_data, mne.create_info(names, sfreq, types), verbose=False)
     trials = pd.DataFrame({"run": [str(i // 4) for i in range(n_trials)], "trial": np.arange(n_trials),
                            "artifact": [i == 1 for i in range(n_trials)]})
-    return RawRecord(dataset, subject, session, raw, trials, cal)
+    return RawRecord(dataset, subject, session, raw, trials, cal, source="synthetic",
+                     origin=f"synthetic generator ({dataset}, seed={seed + subject})")
 
 
 def adapter_for(dataset: str, subjects=(1, 2), **kw):

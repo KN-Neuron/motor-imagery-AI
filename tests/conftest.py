@@ -42,3 +42,13 @@ def _reset_dataset_adapters():
     adapters._CUSTOM.clear()
     yield
     adapters._CUSTOM.clear()
+
+
+def pytest_configure(config):
+    """Everything that runs under pytest uses synthetic data: the logging layer must say so, always."""
+    import os
+    os.environ["MI_DATA_SOURCE"] = "synthetic"
+
+
+def pytest_report_header(config):
+    return "data source: SYNTHETIC fixtures only (MI_DATA_SOURCE=synthetic); no real recordings are read by the test suite"

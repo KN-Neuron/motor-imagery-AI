@@ -57,6 +57,8 @@ class RawRecord:
     raw: mne.io.BaseRaw                  # types eeg/eog only, volts, annotations onset == cue
     trials: pd.DataFrame                 # one row per cue annotation, same order: run, trial, artifact
     calibration: mne.io.BaseRaw | None = None  # EOG calibration block (2a only), same channels as raw
+    source: str = "UNSPECIFIED"          # "real" (adapters reading recordings) | "synthetic" (test fixtures)
+    origin: str = ""                      # file path(s) or generator description, for the log
 
 
 @dataclass
