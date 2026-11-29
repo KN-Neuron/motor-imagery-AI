@@ -45,3 +45,33 @@ Not re-downloaded here: loader stays `src/data/loading.py`. 64 monopolar channel
 * PhysioNet has no EOG; `regression_proxy` regresses on frontal EEG, which contains brain signal,
   so it is NOT the same method as `regression_eog`,
 * cue protocol (timing, imagery duration, feedback vs none).
+
+## Verification of the unified pipeline on real data (2026-11-29)
+
+Subjects: PhysioNet 1-3 (ERD: 20), BCI IV 2a and 2b 1-3 (CSP+LDA and the EOG-only control: all 9).
+Settings unless stated: `bipolar3`, `eog=highpass`, band 7-30 Hz, window 0.5-4.0 s after cue, 160 Hz.
+
+| Check | Result |
+|---|---|
+| Shape, sfreq | identical `(3, 560)`, 160 Hz in all three datasets |
+| Units | median std 11 uV (PhysioNet), 3.2 uV (2a), 2.0 uV (2b) after band-pass; no NaN |
+| EOG in `X` | none (also enforced by a test and a runtime check) |
+| Classes | 2a: 864 of 1728 trials kept (feet and tongue dropped explicitly, 3 subjects, 2 sessions) |
+| EEG-EOG mean abs correlation, 0.5-40 Hz, data not used for the fit | 2a, fit on calibration block: 0.383 -> 0.147; 2b, fit on first half of a session, tested on second half: 0.431 -> 0.108 |
+| PhysioNet proxy regression | correlation with the proxy channels 0.36-0.60 -> 0.0 by construction; this is NOT independent evidence |
+| ERD lateralisation (C4-C3 for left minus right, % change vs -1..0 s) | 2a: mu -15.9, beta -10.7; 2b: mu -24.6, beta -11.2 (3 subjects, expected sign negative); PhysioNet 3 subjects +3.3 / +2.1 (noise), 20 subjects: mu -7.5, beta -6.3, 13 of 20 subjects negative |
+| CSP+LDA within-subject, train T (or sessions 1-3), test E (4-5) | 2a common22: 76.5% with `regression_eog` (calibration fit), 76.2% with `highpass` (range 50-99%); 2b bipolar3 `highpass`: 78.5% (range 54-96%) |
+| Classifier on EOG only (log variance and mean of EOG1-3, 0.5-4 s) | 2a mean 58.8% (49-79%), 2b mean 54.5% (46-81%) |
+
+Reading of the last row: EOG alone is above chance for some subjects (up to about 80%), so the competition
+rule that EOG must not be used for classification matters here and the channels are always removed before `X`.
+The regression removes the linear part of the EOG from EEG; it does not prove that no ocular information is left.
+
+## Open points
+
+* PhysioNet reference is not verified on real files.
+* `causal=True` makes only the band-pass causal (minimum phase). The `highpass` EOG method and resampling
+  are zero-phase FIR/FFT operations and are not causal.
+* `eog.py` calls the private `mne.preprocessing._regress._needs_eeg_average_ref_proj` (MNE 1.13.2); pin MNE or replace it when upgrading.
+* 2b has no calibration block, so `eog_fit=calibration` always falls back to `session` there (logged).
+* Per-trial artifact flags come from the `.mat` files; MOABB does not expose them.
