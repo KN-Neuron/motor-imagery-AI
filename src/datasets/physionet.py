@@ -16,6 +16,7 @@ from src.data.loader import find_edf_files
 from src.data.loading import download_dataset, load_raw_subjects
 from src.data.subjects import filter_subjects
 from src.datasets.contract import DatasetConfig, RawRecord
+from src.logging_ui import effective_source, set_data_source
 
 _CUES = {"T1": "left_hand", "T2": "right_hand"}
 logger = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ def _prepare_run(raw: mne.io.BaseRaw) -> int:
 
 
 def load_physionet(cfg: DatasetConfig) -> list[RawRecord]:
+    set_data_source(effective_source("real"))
     runs = list(cfg.physionet_runs)
     files = (find_edf_files(cfg.data_dir, runs) if cfg.data_dir
              else download_dataset(desired_runs=runs, exclude=set()))
@@ -72,4 +74,5 @@ def load_physionet(cfg: DatasetConfig) -> list[RawRecord]:
 
     kept, _ = filter_subjects(raws, cfg.physionet_exclude, cfg.sfreq, log=logger.info)
     return [RawRecord(dataset="physionet", subject=int(sid), session="0",
-                      raw=raw, trials=trials[sid]) for sid, raw in kept.items()]
+                      raw=raw, trials=trials[sid], source="real",
+                      origin=", ".join(sorted(files[sid]))) for sid, raw in kept.items()]

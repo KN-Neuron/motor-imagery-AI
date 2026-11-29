@@ -33,6 +33,7 @@ from src.datasets.contract import (
     remove_eog,
 )
 from src.datasets.montage import apply_reference, select_montage
+from src.logging_ui import data_badge, effective_source, set_data_source
 
 log = logging.getLogger(__name__)
 
@@ -122,12 +123,21 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
     cfg = _config(cfg)
     _validate(name, cfg)
     t0 = time.time()
-    log.info("[%s] loading | montage=%s reference=%s eog=%s band=%s Hz causal=%s window=%.1f-%.1f s @ %.0f Hz "
-             "norm=%s reject_artifacts=%s", name, cfg.montage, cfg.reference, cfg.eog, tuple(cfg.band),
-             cfg.causal, cfg.tmin, cfg.tmax, cfg.sfreq, cfg.normalization, cfg.reject_artifacts)
     records = get_adapter(name)(cfg)
-    log.info("[%s] adapter returned %d records (%d subjects) in %.0f s; preprocessing...", name, len(records),
-             len({r.subject for r in records}), time.time() - t0)
+    sources = {effective_source(r.source) for r in records}
+    if len(sources) > 1:
+        raise ValueError(f"{name}: records mix data sources {sorted(sources)}; refusing to continue")
+    source = sources.pop() if sources else "unknown"
+    set_data_source(source)
+    origins = sorted({r.origin for r in records if r.origin})
+    badge = data_badge(source)
+    log.info("%s [%s] loading | montage=%s reference=%s eog=%s band=%s Hz causal=%s window=%.1f-%.1f s @ %.0f Hz "
+             "norm=%s reject_artifacts=%s", badge, name, cfg.montage, cfg.reference, cfg.eog, tuple(cfg.band),
+             cfg.causal, cfg.tmin, cfg.tmax, cfg.sfreq, cfg.normalization, cfg.reject_artifacts)
+    log.info("%s [%s] adapter returned %d records (%d subjects) in %.0f s; preprocessing...", badge, name,
+             len(records), len({r.subject for r in records}), time.time() - t0)
+    if origins:
+        log.info("%s [%s] origin: %s%s", badge, name, origins[0], f" (+{len(origins) - 1} more)" if len(origins) > 1 else "")
     if cfg.subjects is not None:
         records = [r for r in records if r.subject in set(cfg.subjects)]
     if not records:
@@ -154,10 +164,11 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
                 "n_fallbacks": sum(r.fell_back for r in reports),
                 "note": next((r.note for r in reports if r.note), "")},
         "rejected": dict(rejected), "reject_artifacts": cfg.reject_artifacts, "n_trials": len(y),
+        "data_source": source, "origins": origins[:20],
     }
     per_subj = meta.groupby("subject_uid").size()
-    log.info("[%s] DONE in %.0f s: X %s float32, %d subjects, trials/subject min %d / median %d / max %d, "
-             "L %d / R %d, rejected %s, channels %s", name, time.time() - t0, X.shape, len(per_subj),
+    log.info("%s [%s] DONE in %.0f s: X %s float32, %d subjects, trials/subject min %d / median %d / max %d, "
+             "L %d / R %d, rejected %s, channels %s", badge, name, time.time() - t0, X.shape, len(per_subj),
              per_subj.min(), int(per_subj.median()), per_subj.max(), int((y == 0).sum()),
              int((y == 1).sum()), dict(rejected), channels)
     return UnifiedData(X=X, y=y, meta=meta, info=info)

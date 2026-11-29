@@ -12,6 +12,7 @@ import pandas as pd
 import scipy.io as sio
 
 from src.datasets.contract import DatasetConfig, RawRecord
+from src.logging_ui import effective_source, set_data_source
 
 _A2_EEG = ["Fz", "FC3", "FC1", "FCz", "FC2", "FC4", "C5", "C3", "C1", "Cz", "C2", "C4", "C6",
            "CP3", "CP1", "CPz", "CP2", "CP4", "P1", "Pz", "P2", "POz"]
@@ -120,16 +121,19 @@ def _subjects(cfg: DatasetConfig) -> tuple[int, ...]:
 
 
 def load_bci_iv_2a(cfg: DatasetConfig) -> list[RawRecord]:
+    set_data_source(effective_source("real"))
     records = []
     for subject in _subjects(cfg):
         for session, path in zip(("T", "E"), bnci_paths("bci_iv_2a", subject)):
             raw, trials, calibration = _load_2a_session(path)
             records.append(RawRecord(dataset="bci_iv_2a", subject=int(subject), session=session,
-                                     raw=raw, trials=trials, calibration=calibration))
+                                     raw=raw, trials=trials, calibration=calibration,
+                                     source="real", origin=str(path)))
     return records
 
 
 def load_bci_iv_2b(cfg: DatasetConfig) -> list[RawRecord]:
+    set_data_source(effective_source("real"))
     records = []
     file_sessions = (("1", "2", "3"), ("4", "5"))
     for subject in _subjects(cfg):
@@ -139,5 +143,6 @@ def load_bci_iv_2b(cfg: DatasetConfig) -> list[RawRecord]:
                 raw, trials = _load_2b_run(run)
                 _describe(f"{Path(path).name} session {session}", trials, raw, ", no EOG calibration block")
                 records.append(RawRecord(dataset="bci_iv_2b", subject=int(subject),
-                                         session=session, raw=raw, trials=trials))
+                                         session=session, raw=raw, trials=trials,
+                                         source="real", origin=str(path)))
     return records

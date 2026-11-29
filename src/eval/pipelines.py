@@ -7,6 +7,7 @@ drawn from the training pool.
 from __future__ import annotations
 
 import copy
+import logging
 
 import numpy as np
 import pandas as pd
@@ -14,6 +15,8 @@ import torch
 import torch.nn as nn
 
 from src.models.eegnet import EEGNet
+
+logger = logging.getLogger(__name__)
 
 
 def _device():
@@ -34,10 +37,11 @@ class TorchPipeline:
     when training and validation class priors differ (e.g. SMOTE-balanced training, imbalanced validation)."""
 
     def __init__(self, build, epochs=50, lr=1e-3, batch_size=64, seed=0, weight_decay=0.0,
-                 device=None, max_norm=False, select="loss"):
+                 device=None, max_norm=False, select="loss", log_every=0):
         if select not in ("loss", "bal_acc"):
             raise ValueError(f"select must be 'loss' or 'bal_acc', got {select!r}")
         self.select = select
+        self.log_every = log_every   # >0: log training progress every log_every epochs
         self.build, self.epochs, self.lr, self.bs = build, epochs, lr, batch_size
         self.seed, self.wd, self.max_norm = seed, weight_decay, max_norm
         self.device = device or _device()
@@ -88,10 +92,15 @@ class TorchPipeline:
             vb = self._last_bal
             hist.append(dict(epoch=ep, train_loss=tl / max(tn, 1), train_acc=tc / max(tn, 1),
                              val_loss=vl, val_acc=va, val_bal_acc=vb, lr=lr))
+            if self.log_every and ((ep + 1) % self.log_every == 0 or ep + 1 == self.epochs):
+                logger.info("epoch %d/%d train_loss=%.3f train_acc=%.2f val_loss=%.3f val_acc=%.2f lr=%.1e",
+                            ep + 1, self.epochs, tl / max(tn, 1), tc / max(tn, 1), vl, va, lr)
             key = (vl, -va) if self.select == "loss" else (-vb, vl)
             if best_key is None or key < best_key:
                 best_key, best, best_state = key, (vl, va), copy.deepcopy(self.model.state_dict())
                 self.best_epoch_ = ep
+        if self.log_every:
+            logger.info("best epoch %d (val_loss=%.3f, val_acc=%.2f)", self.best_epoch_ + 1, *best)
         self.model.load_state_dict(best_state)
         self.val_loss_, self.val_acc_ = best
         self.history_ = pd.DataFrame(hist)  # per-epoch curves (train metrics are running means over the epoch)
@@ -183,8 +192,8 @@ class HeogLDA:
         return self.clf.predict_proba(self._feat(X))
 
 
-def make_registry(epochs: int = 50, device=None) -> dict:
-    kw = dict(epochs=epochs, device=device)
+def make_registry(epochs: int = 50, device=None, log_every: int = 0) -> dict:
+    kw = dict(epochs=epochs, device=device, log_every=log_every)
     return {
         "eegnet": eegnet(False, **kw),
         "eegnet_maxnorm": eegnet(True, **kw),

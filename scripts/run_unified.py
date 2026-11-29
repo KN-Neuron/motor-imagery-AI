@@ -31,30 +31,11 @@ from src.eval.nlnso import run_nlnso  # noqa: E402
 from src.eval.pipelines import make_registry  # noqa: E402
 from src.eval.stats import bootstrap_ci  # noqa: E402
 from src.eval.unified import run_unified  # noqa: E402
+from src.logging_ui import banner, effective_source, set_data_source, setup_logging, table  # noqa: E402
 
 os.environ.setdefault("TQDM_DISABLE", "1")   # the old loaders draw progress bars; we log instead
 mne.set_log_level("WARNING")
 log = logging.getLogger("run_unified")
-
-
-def setup_logging(out: Path) -> None:
-    fmt = logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S")
-    out.mkdir(parents=True, exist_ok=True)
-    handlers = [logging.StreamHandler(sys.stdout), logging.FileHandler(out / "run.log", mode="w")]
-    for h in handlers:
-        h.setFormatter(fmt)
-    root = logging.getLogger()
-    root.handlers, root.level = handlers, logging.INFO
-    logging.getLogger("matplotlib").setLevel(logging.WARNING)
-
-
-def banner(title: str) -> None:
-    log.info("")
-    log.info("=" * 100)
-    log.info(title)
-    log.info("=" * 100)
-
-
 def cached_load(name: str, ds_cfg: dict, cache_dir: Path, refresh: bool = False) -> UnifiedData:
     key = hashlib.md5(json.dumps([name, ds_cfg], sort_keys=True, default=str).encode()).hexdigest()[:10]
     f = cache_dir / f"{name}_{key}.pkl"
@@ -77,7 +58,7 @@ def summarize(per: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/unified/bipolar3_highpass.yaml")
     ap.add_argument("--data-dir", default=None, help="PhysioNet EDF directory")
@@ -89,10 +70,11 @@ def main():
     ap.add_argument("--n-outer", type=int, default=5)
     ap.add_argument("--seeds", type=int, nargs="+", default=[0])
     ap.add_argument("--epochs", type=int, default=50)
+    ap.add_argument("--log-every", type=int, default=5, help="log EEGNet-style training progress every N epochs (0 = off)")
     ap.add_argument("--cache-dir", default="cache/unified")
     ap.add_argument("--refresh", action="store_true", help="ignore the epoch cache and re-read raw files")
     ap.add_argument("--out", required=True)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
 
     with open(a.config) as fh:
         ds_cfg = dict(yaml.safe_load(fh)["dataset"], data_dir=a.data_dir)
@@ -106,17 +88,26 @@ def main():
         log.info("  dataset.%-18s %s", k, v)
     log.info("  eval: n_outer=%d seeds=%s epochs=%d (EEGNet etc.); BNCI files from MNE_DATA=%s", a.n_outer,
              a.seeds, a.epochs, os.environ.get("MNE_DATA", "(MOABB default)"))
+    expected = effective_source("real")
+    set_data_source(expected)
     banner("1/3 LOADING DATA (reference -> EOG removal -> montage -> band-pass -> resample -> epochs -> normalize)")
     data = {n: cached_load(n, ds_cfg, Path(a.cache_dir), a.refresh) for n in a.datasets}
+    sources = {d.info["data_source"] for d in data.values()}
+    actual = sources.pop() if len(sources) == 1 else "unknown"
+    if actual != expected:
+        log.warning("DATA SOURCE CHANGED: expected %s but the loaded data is %s", expected, actual)
+    set_data_source(actual)
     banner("2/3 DATA SUMMARY")
-    summary = pd.DataFrame([dict(dataset=n, subjects=d.meta.subject_uid.nunique(), trials=len(d.y),
-                                 left=int((d.y == 0).sum()), right=int((d.y == 1).sum()),
+    summary = pd.DataFrame([dict(dataset=n, source=d.info["data_source"], subjects=d.meta.subject_uid.nunique(),
+                                 trials=len(d.y), left=int((d.y == 0).sum()), right=int((d.y == 1).sum()),
                                  shape=f"{d.X.shape[1]}x{d.X.shape[2]}", sfreq=d.info["sfreq"],
-                                 eog=d.info["eog"]["method"], dropped=d.info["rejected"])
+                                 eog=d.info["eog"]["method"], dropped=str(d.info["rejected"]))
                             for n, d in data.items()])
-    for line in summary.to_string(index=False).splitlines():
-        log.info(line)
-    reg = make_registry(epochs=a.epochs)
+    table(summary, "Data summary")
+    for n, d in data.items():
+        log.info("origin [%s]: %s%s", n, (d.info["origins"] or ["-"])[0],
+                 f" (+{len(d.info['origins']) - 1} more)" if len(d.info["origins"]) > 1 else "")
+    reg = make_registry(epochs=a.epochs, log_every=a.log_every)
     banner("3/3 EVALUATION (subject-wise folds; test subjects never seen in training or model selection)")
     log_ = log.info
     pers, trials = [], []
@@ -148,12 +139,11 @@ def main():
     per["pipeline"] = per.pipeline.str.split("|").str[0]
     summ = summarize(per, ["pipeline", "dataset"])
     summ.to_csv(out / "summary.csv", index=False)
-    (out / "run_meta.json").write_text(json.dumps(dict(args=vars(a), dataset_cfg=ds_cfg,
+    (out / "run_meta.json").write_text(json.dumps(dict(args=vars(a), dataset_cfg=ds_cfg, data_source=actual,
                                                        info={n: d.info for n, d in data.items()}),
                                                   indent=2, default=str))
-    banner(f"RESULT (accuracy on unseen subjects, mean over subjects, 95% bootstrap CI) | total {time.time() - t_start:.0f} s")
-    for line in summ.to_string(index=False).splitlines():
-        log.info(line)
+    banner("RESULT", subtitle=f"accuracy on unseen subjects, mean over subjects, 95% bootstrap CI | total {time.time() - t_start:.0f} s")
+    table(summ, "Accuracy on unseen subjects (%)")
     log.info("files: %s/{per_subject,per_trial,summary}.csv, run_meta.json, run.log", out)
 
 

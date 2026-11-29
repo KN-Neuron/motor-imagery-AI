@@ -25,4 +25,5 @@ def test_main_runs_and_logs_badges(tmp_path):
     for section in ("LOADING DATA", "DATA SUMMARY", "EVALUATION", "RESULT"):
         assert section in log
     assert (out / "summary.csv").exists() and "csp_lda" in (out / "summary.csv").read_text()
-    assert "SYNTHETIC" in (out / "run_meta.json").read_text()       # provenance is saved with the results
+    import json
+    assert json.loads((out / "run_meta.json").read_text())["data_source"] == "synthetic"   # saved with the results
