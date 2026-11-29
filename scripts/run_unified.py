@@ -40,8 +40,11 @@ def cached_load(name: str, ds_cfg: dict, cache_dir: Path, refresh: bool = False)
     key = hashlib.md5(json.dumps([name, ds_cfg], sort_keys=True, default=str).encode()).hexdigest()[:10]
     f = cache_dir / f"{name}_{key}.pkl"
     if f.exists() and not refresh:
-        log.info("[%s] loaded from cache %s (use --refresh to rebuild from raw files)", name, f)
-        return pickle.loads(f.read_bytes())
+        cached = pickle.loads(f.read_bytes())
+        if "data_source" in cached.info:
+            log.info("[%s] loaded from cache %s (use --refresh to rebuild from raw files)", name, f)
+            return cached
+        log.warning("[%s] cache %s has no data_source (written before provenance tracking); rebuilding from raw files", name, f)
     data = load_dataset(name, DatasetConfig(**{k: tuple(v) if isinstance(v, list) else v
                                                for k, v in ds_cfg.items()}))
     cache_dir.mkdir(parents=True, exist_ok=True)
