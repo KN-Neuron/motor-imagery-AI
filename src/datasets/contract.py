@@ -1,0 +1,99 @@
+"""
+Contract of the unified dataset layer. Signatures and result types only; every function is
+implemented by the tasks of the ``unify-datasets`` plan.
+
+Order of steps (identical for every dataset):
+Raw -> reference -> remove_eog -> channel selection / bipolar derivations -> band-pass
+-> resample (anti-aliased, events rescaled) -> epochs relative to CUE -> per-(subject_uid, session)
+label-free normalization. Nothing after ``load_dataset`` branches on the dataset name.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable
+
+import mne
+import numpy as np
+import pandas as pd
+
+DATASETS = ("physionet", "bci_iv_2a", "bci_iv_2b")
+MONTAGES = ("common22", "bipolar3", "all")  # "all": PhysioNet only, every channel (old-path comparison)
+EOG_METHODS = ("regression_eog", "regression_proxy", "highpass", "none")
+EOG_FIT_SOURCES = ("calibration", "session")
+REFERENCES = ("native", "car")
+CLASS_NAMES = ("left_hand", "right_hand")  # y = 0, 1
+META_COLUMNS = ("dataset", "subject", "subject_uid", "session", "run", "trial", "artifact_flag")
+PROXY_CHANNELS = ("Fp1", "Fp2", "AF7", "AF8", "F7", "F8")
+
+
+@dataclass(frozen=True)
+class DatasetConfig:
+    montage: str = "bipolar3"
+    reference: str = "native"
+    eog: str = "highpass"
+    eog_fit: str = "session"             # regression_eog only; falls back to session with a log line
+    eog_highpass: float = 1.0            # `highpass` method cutoff, identical for all datasets
+    band: tuple[float, float] = (7.0, 30.0)
+    causal: bool = False
+    sfreq: float = 160.0
+    tmin: float = 0.5                    # seconds after cue
+    tmax: float = 4.0                    # exclusive: n_times = round((tmax - tmin) * sfreq)
+    normalization: str = "zscore_subject_channel"  # per (subject_uid, session), label-free
+    reject_artifacts: bool = False
+    subjects: tuple[int, ...] | None = None
+    data_dir: str | None = None          # PhysioNet EDF directory; BNCI uses MNE_DATA
+    physionet_exclude: str = "koellod2023"
+    physionet_runs: tuple[str, ...] = ("R04", "R08", "R12")
+
+
+@dataclass
+class RawRecord:
+    """One (subject, session) as an adapter returns it: continuous data, cue annotations."""
+
+    dataset: str
+    subject: int
+    session: str
+    raw: mne.io.BaseRaw                  # types eeg/eog only, volts, annotations onset == cue
+    trials: pd.DataFrame                 # one row per cue annotation, same order: run, trial, artifact
+    calibration: mne.io.BaseRaw | None = None  # EOG calibration block (2a only), same channels as raw
+
+
+@dataclass
+class EogReport:
+    method: str
+    fit_source: str | None = None        # "calibration" | "session" | "proxy" | None
+    fell_back: bool = False              # calibration requested but unavailable
+    n_fit_samples: int = 0
+    dropped: tuple[str, ...] = ()
+    note: str = ""
+
+
+@dataclass
+class UnifiedData:
+    X: np.ndarray                        # float32 (n_trials, n_channels, n_times), volts
+    y: np.ndarray                        # 0 = left_hand, 1 = right_hand
+    meta: pd.DataFrame                   # columns META_COLUMNS
+    info: dict = field(default_factory=dict)  # channels, sfreq, window, filter, eog, reference, rejected, ...
+
+
+Adapter = Callable[[DatasetConfig], list[RawRecord]]
+
+
+def register_adapter(name: str, adapter: Adapter) -> None:
+    """Register ``adapter(cfg) -> list[RawRecord]`` under ``name`` (tests register synthetic ones)."""
+    raise NotImplementedError
+
+
+def remove_eog(raw: mne.io.BaseRaw, method: str, *, calibration: mne.io.BaseRaw | None = None,
+               fit: str = "session", highpass: float = 1.0) -> tuple[mne.io.BaseRaw, EogReport]:
+    """
+    Continuous-signal EOG removal, label-free, BEFORE epoching and normalization. Returns a copy
+    without any channel of type eog (and without proxy channels for ``regression_proxy``).
+    The reference must already be set. Coefficients are fitted per call (= per subject and session).
+    """
+    raise NotImplementedError
+
+
+def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedData:
+    raise NotImplementedError
