@@ -1,10 +1,9 @@
 """EOG removal on the continuous signal, label-free, with a known EOG -> EEG mixture."""
-import mne
 import numpy as np
 import pytest
 
 from src.datasets import remove_eog
-from tests.synthetic_datasets import A2_EEG, make_record, mixture
+from tests.synthetic_datasets import A2_EEG, make_record
 
 
 def _resid_corr(raw, eog):

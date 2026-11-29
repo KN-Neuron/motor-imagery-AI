@@ -33,3 +33,12 @@ def sample_eeg_data():
     data = np.random.randn(n_samples, n_channels, n_timepoints).astype(np.float32)
     labels = np.random.randint(0, 4, n_samples)
     return data, labels
+
+
+@pytest.fixture(autouse=True)
+def _reset_dataset_adapters():
+    """Tests register synthetic adapters globally; never let them leak into other tests."""
+    from src.datasets import adapters
+    adapters._CUSTOM.clear()
+    yield
+    adapters._CUSTOM.clear()

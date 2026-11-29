@@ -1,0 +1,159 @@
+"""
+``load_dataset``: the single path from an adapter's ``RawRecord`` list to ``UnifiedData``.
+
+Steps (identical for every dataset, no branching on the dataset name except through the
+adapter and the montage/EOG modules that validate what is meaningful):
+reference -> remove_eog -> montage -> band-pass -> resample -> epochs at CUE -> normalization.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+from collections import Counter
+
+import mne
+import numpy as np
+import pandas as pd
+
+from src.data.normalization import NORMALIZATIONS, normalize_subject
+from src.datasets.adapters import get_adapter
+from src.datasets.contract import (
+    CLASS_NAMES,
+    DATASETS,
+    EOG_FIT_SOURCES,
+    EOG_METHODS,
+    META_COLUMNS,
+    MONTAGES,
+    REFERENCES,
+    DatasetConfig,
+    RawRecord,
+    UnifiedData,
+    remove_eog,
+)
+from src.datasets.montage import apply_reference, select_montage
+
+log = logging.getLogger(__name__)
+
+# cue annotation -> event code; feet / tongue (BCI IV 2a) are filtered out explicitly below
+_EVENT_ID = {"left_hand": 1, "right_hand": 2, "feet": 3, "tongue": 4}
+
+
+def _config(cfg) -> DatasetConfig:
+    if cfg is None:
+        return DatasetConfig()
+    if isinstance(cfg, DatasetConfig):
+        return cfg
+    fields = {f.name for f in dataclasses.fields(DatasetConfig)}
+    unknown = set(cfg) - fields
+    if unknown:
+        raise ValueError(f"unknown dataset config keys: {sorted(unknown)}")
+    return DatasetConfig(**{k: (tuple(v) if isinstance(v, list) else v) for k, v in cfg.items()})
+
+
+def _validate(name: str, cfg: DatasetConfig) -> None:
+    for value, allowed, what in ((name, DATASETS, "dataset"), (cfg.montage, MONTAGES, "montage"),
+                                 (cfg.eog, EOG_METHODS, "eog"), (cfg.eog_fit, EOG_FIT_SOURCES, "eog_fit"),
+                                 (cfg.reference, REFERENCES, "reference"),
+                                 (cfg.normalization, NORMALIZATIONS, "normalization")):
+        if value not in allowed:
+            raise ValueError(f"unknown {what} '{value}', choose from {tuple(allowed)}")
+    if cfg.normalization == "exp_moving_standardization":
+        raise ValueError("exp_moving_standardization is a continuous-signal method, not supported here")
+    if not cfg.tmax > cfg.tmin >= 0:
+        raise ValueError(f"need 0 <= tmin < tmax, got ({cfg.tmin}, {cfg.tmax})")
+
+
+def _filter(raw: mne.io.BaseRaw, cfg: DatasetConfig) -> None:
+    kw = dict(phase="minimum") if cfg.causal else {}   # MNE: minimum phase == causal
+    raw.filter(cfg.band[0], cfg.band[1], fir_design="firwin", skip_by_annotation="edge", verbose=False, **kw)
+
+
+def _process(rec: RawRecord, name: str, cfg: DatasetConfig, rejected: Counter, eog_reports: list):
+    raw = rec.raw.copy()
+    cal = rec.calibration.copy() if rec.calibration is not None else None
+    raw = apply_reference(raw, cfg.reference, cfg.montage, name)
+    if cal is not None:
+        cal = apply_reference(cal, cfg.reference, cfg.montage, name)
+    raw, report = remove_eog(raw, cfg.eog, calibration=cal, fit=cfg.eog_fit, highpass=cfg.eog_highpass)
+    eog_reports.append(report)
+    if "eog" in raw.get_channel_types():
+        raise RuntimeError("remove_eog left an EOG channel in the data")
+    raw, note = select_montage(raw, cfg.montage, name)
+    _filter(raw, cfg)
+    if float(raw.info["sfreq"]) != float(cfg.sfreq):
+        raw.resample(cfg.sfreq, verbose=False)   # anti-aliased; annotations are in seconds, so cues follow
+
+    events, _ = mne.events_from_annotations(raw, event_id=_EVENT_ID, verbose=False)
+    if len(events) != len(rec.trials):
+        raise ValueError(f"{name} subject {rec.subject}: {len(events)} cue annotations but "
+                         f"{len(rec.trials)} rows in trials")
+    lr = np.isin(events[:, 2], (1, 2))
+    rejected["other_class"] += int((~lr).sum())
+    idx = np.flatnonzero(lr)
+    epochs = mne.Epochs(raw, events[idx], {"left_hand": 1, "right_hand": 2}, tmin=cfg.tmin,
+                        tmax=cfg.tmax - 1.0 / cfg.sfreq, baseline=None, preload=True, verbose=False)
+    keep = idx[epochs.selection]
+    rejected["boundary"] += len(idx) - len(keep)
+    X = epochs.get_data().astype(np.float32)
+    y = (events[keep, 2] == 2).astype(np.int64)
+    trials = rec.trials.iloc[keep].reset_index(drop=True)
+    flag = trials["artifact"].to_numpy(dtype=bool)
+    if cfg.reject_artifacts:
+        rejected["artifact"] += int(flag.sum())
+        X, y, trials, flag = X[~flag], y[~flag], trials[~flag].reset_index(drop=True), flag[~flag]
+    X = normalize_subject(X, cfg.normalization).astype(np.float32)   # per (subject, session), no labels
+    meta = pd.DataFrame({
+        "dataset": name, "subject": rec.subject, "subject_uid": f"{name}:{rec.subject:02d}",
+        "session": rec.session, "run": trials["run"].astype(str), "trial": trials["trial"].astype(int),
+        "artifact_flag": flag})
+    return X, y, meta[list(META_COLUMNS)], list(raw.ch_names), note
+
+
+def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedData:
+    cfg = _config(cfg)
+    _validate(name, cfg)
+    records = get_adapter(name)(cfg)
+    if cfg.subjects is not None:
+        records = [r for r in records if r.subject in set(cfg.subjects)]
+    if not records:
+        raise ValueError(f"{name}: no records (check data location and subject selection)")
+    rejected, reports = Counter(other_class=0, boundary=0, artifact=0), []
+    parts, channels, note = [], None, ""
+    for rec in records:
+        X, y, meta, chs, note = _process(rec, name, cfg, rejected, reports)
+        if channels is not None and chs != channels:
+            raise ValueError(f"{name}: channel lists differ between records: {chs} vs {channels}")
+        channels = chs
+        parts.append((X, y, meta))
+    X = np.concatenate([p[0] for p in parts])
+    y = np.concatenate([p[1] for p in parts])
+    meta = pd.concat([p[2] for p in parts], ignore_index=True)
+    info = {
+        "dataset": name, "channels": channels, "sfreq": float(cfg.sfreq), "window": (cfg.tmin, cfg.tmax),
+        "n_times": int(X.shape[2]), "class_names": list(CLASS_NAMES), "montage": cfg.montage,
+        "montage_note": note, "reference": cfg.reference, "normalization": cfg.normalization,
+        "filter": {"band": tuple(cfg.band), "causal": cfg.causal,
+                   "phase": "minimum" if cfg.causal else "zero"},
+        "eog": {"method": cfg.eog, "fit": cfg.eog_fit, "highpass": cfg.eog_highpass,
+                "fit_sources": dict(Counter(r.fit_source for r in reports)),
+                "n_fallbacks": sum(r.fell_back for r in reports),
+                "note": next((r.note for r in reports if r.note), "")},
+        "rejected": dict(rejected), "reject_artifacts": cfg.reject_artifacts, "n_trials": len(y),
+    }
+    log.info("[%s] %d trials, rejected %s", name, len(y), dict(rejected))
+    return UnifiedData(X=X, y=y, meta=meta, info=info)
+
+
+def pool_datasets(names: list[str], cfg: DatasetConfig | dict | None = None) -> UnifiedData:
+    """Concatenate several datasets that share channels, sfreq and n_times (e.g. ``bipolar3``)."""
+    parts = [load_dataset(n, cfg) for n in names]
+    ref = parts[0].info
+    for p in parts[1:]:
+        if p.info["channels"] != ref["channels"] or p.X.shape[1:] != parts[0].X.shape[1:]:
+            raise ValueError(f"{p.info['dataset']} does not share channels/shape with {ref['dataset']}; "
+                             "use a montage common to all (bipolar3) or fewer datasets")
+    info = dict(ref, dataset="+".join(names), n_trials=sum(len(p.y) for p in parts),
+                per_dataset={p.info["dataset"]: p.info for p in parts})
+    return UnifiedData(X=np.concatenate([p.X for p in parts]), y=np.concatenate([p.y for p in parts]),
+                       meta=pd.concat([p.meta for p in parts], ignore_index=True), info=info)
