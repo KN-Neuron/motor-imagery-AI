@@ -1,0 +1,16 @@
+# Normalization ablation: identical to bipolar3_highpass.yaml (the cross-subject baseline, z-score
+# per subject and session from all its trials) except the normalization.
+# Euclidean Alignment (He & Wu 2020, doi:10.1109/TBME.2019.2913914): every trial multiplied by
+# R^-1/2, R = mean covariance of the subject's session (all trials, transductive).
+dataset:
+  montage: bipolar3
+  reference: native
+  eog: highpass
+  eog_highpass: 1.0
+  band: [7.0, 30.0]
+  causal: false
+  sfreq: 160.0
+  tmin: 0.5
+  tmax: 4.0
+  normalization: euclidean_alignment
+  reject_artifacts: false

@@ -12,6 +12,9 @@
 #   pooled   all datasets pooled, folds stratified by dataset, with and without a per-subject trial cap
 #   eog      EOG-only classifier on its own (scripts/run_eog_control.py)
 #   compare  paired tests and tables over the runs above (scripts/compare_unified.py)
+#   norm     normalization / alignment ablation (none, Euclidean Alignment, z-score and EA from the
+#            first 20 trials only) on within / cross / pooled / session protocols
+#   norm_compare  each variant vs the z-score baseline, per protocol and model
 #   multiclass  full classification: 2a and PhysioNet 4 classes, PhysioNet -> 2a on 3 shared classes,
 #            binary vs full on 2a through ITR and kappa
 #   typing   ITR and typing speed with the BrainBoard speller per model (scripts/typing_cost.py)
@@ -36,12 +39,14 @@ if [ -n "$SMOKE" ]; then
   EOG_SUBJ="--subjects 1 2 3"
 fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within cross pooled eog compare multiclass typing}"
+PHASES="${PHASES:-session within cross pooled eog compare norm norm_compare multiclass typing}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PIPES="${PIPES:-csp_lda_k2 ts_lr eegnet shallow}"
 PIPES22="${PIPES22:-csp_lda_k4 ts_lr eegnet shallow}"
 PIPES4="${PIPES4:-csp_lda ts_lr eegnet shallow}"
+PIPES_NORM="${PIPES_NORM:-csp_lda_k2 ts_lr eegnet}"
+NORM_VARIANTS="${NORM_VARIANTS:-none ea zscore_calib ea_calib}"
 DD=${DATA_DIR:+--data-dir "$DATA_DIR"}
 DEV=${DEVICE:+--device "$DEVICE"}
 BNCI="bci_iv_2a bci_iv_2b"
@@ -141,6 +146,45 @@ for phase in $PHASES; do
       run compare_within_bnci python scripts/compare_unified.py \
         --runs "hp=$ROOT/within_bipolar3_highpass_bnci" "reg=$ROOT/within_bipolar3_regression_eog_bnci" \
         --out "$ROOT/compare_within_bnci" ;;
+    norm)
+      # normalization / alignment ablation on the cross-subject protocols (+ session); the z-score
+      # baselines are the bipolar3_highpass runs of the within / cross / pooled phases
+      # shellcheck disable=SC2086
+      unified session_bipolar3_highpass bipolar3_highpass --mode session --datasets $BNCI \
+        --pipelines $PIPES_NORM
+      for v in $NORM_VARIANTS; do
+        cfg="bipolar3_norm_$v"
+        # shellcheck disable=SC2086
+        unified "norm_${v}_within_physionet" "$cfg" --mode within --datasets physionet \
+          --pipelines $PIPES_NORM --n-outer 5
+        # shellcheck disable=SC2086
+        unified "norm_${v}_within_bnci" "$cfg" --mode within --datasets $BNCI --pipelines $PIPES_NORM \
+          --n-outer 0 --min-val-subjects 2
+        # shellcheck disable=SC2086
+        unified "norm_${v}_cross_physionet_to_bci_iv_2a" "$cfg" --mode cross --datasets physionet bci_iv_2a \
+          --train-dataset physionet --test-dataset bci_iv_2a --pipelines $PIPES_NORM --min-val-subjects 5
+        # shellcheck disable=SC2086
+        unified "norm_${v}_pooled_stratified" "$cfg" --mode pooled --stratify \
+          --datasets physionet $BNCI --pipelines $PIPES_NORM --min-val-subjects 5
+        # shellcheck disable=SC2086
+        unified "norm_${v}_session" "$cfg" --mode session --datasets $BNCI --pipelines $PIPES_NORM
+      done ;;
+    norm_compare)
+      # per protocol and model: every normalization against the z-score baseline (label zscore)
+      for proto in within_physionet within_bnci cross_physionet_to_bci_iv_2a pooled_stratified session; do
+        case $proto in
+          within_physionet) base=within_bipolar3_highpass_physionet ;;
+          within_bnci) base=within_bipolar3_highpass_bnci ;;
+          session) base=session_bipolar3_highpass ;;
+          *) base=$proto ;;
+        esac
+        runs=("zscore=$ROOT/$base")
+        for v in $NORM_VARIANTS; do runs+=("$v=$ROOT/norm_${v}_$proto"); done
+        for p in $PIPES_NORM; do
+          run "compare_norm_${proto}_$p" python scripts/compare_unified.py --runs "${runs[@]}" \
+            --pipelines "$p" --reference "zscore:$p" --out "$ROOT/compare_norm_${proto}_$p"
+        done
+      done ;;
     multiclass)
       # full classification next to the binary one: 2a 4 classes, PhysioNet 4 classes, transfer on
       # the 3 shared classes (left, right, feet); compare against binary via ITR and kappa

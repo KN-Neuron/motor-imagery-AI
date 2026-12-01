@@ -81,14 +81,25 @@ def ea_reference(X: np.ndarray, reg: float = 1e-10) -> np.ndarray:
     return np.real(fractional_matrix_power(cov, -0.5))
 
 
-def normalize_subject(X: np.ndarray, method: str, **kw) -> np.ndarray:
+def normalize_subject(X: np.ndarray, method: str, fit=None, **kw) -> np.ndarray:
     """
     Normalize epochs (n, C, T) of one subject. For ``exp_moving_standardization``
     prefer applying it to the continuous recording (see preprocessing.py); on
     epochs it is applied per epoch with a 100-sample init block.
+    ``fit``: index or mask of the epochs the statistics are estimated from (e.g. the first N
+    trials of a session, a label-free calibration); default all epochs (transductive).
     """
     if method == "none":
         return X
+    if fit is not None and method in ("zscore_subject_channel", "euclidean_alignment"):
+        ref = X[fit]
+        if len(ref) == 0:
+            raise ValueError("normalization fit set is empty")
+        if method == "zscore_subject_channel":
+            mean = ref.mean(axis=(0, 2), keepdims=True)
+            std = ref.std(axis=(0, 2), keepdims=True)
+            return ((X - mean) / np.where(std > 0, std, 1.0)).astype(np.float32)
+        return euclidean_alignment(X, ea_reference(ref))
     if method == "zscore_subject_channel":
         return zscore_subject_channel(X)
     if method == "exp_moving_standardization":

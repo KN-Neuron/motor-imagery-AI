@@ -28,9 +28,15 @@ def _opt(cmd, name):
 def test_matrix_is_well_formed(tmp_path):
     cmds = _dry(tmp_path)
     unified = [c for c in cmds if c[1] == "scripts/run_unified.py"]
-    assert len(unified) == 17
+    assert len(unified) == 17 + 21          # + normalization ablation
     cfgs = [_opt(c, "--config")[0] for c in unified if _opt(c, "--mode") == ["session"]]
-    assert "configs/unified/bipolar3_highpass.yaml" not in cfgs   # equals none at 7-30 Hz
+    # highpass equals none at 7-30 Hz: in session mode only as the z-score baseline of the
+    # normalization ablation, never in an EOG comparison
+    assert cfgs.count("configs/unified/bipolar3_highpass.yaml") == 1
+    hp_out = str(tmp_path / "paper" / "session_bipolar3_highpass")
+    users = [c for c in cmds
+             if c[1] == "scripts/compare_unified.py" and any(hp_out in x for x in c)]
+    assert users and all("compare_norm_session_" in _opt(c, "--out")[0] for c in users)
     for v in ("no_eog", "highpass", "regression_eog"):
         assert f"configs/unified/bipolar3_wb_{v}.yaml" in cfgs
     reg = make_registry()
@@ -49,7 +55,8 @@ def test_matrix_is_well_formed(tmp_path):
     for c in typing:
         assert all(spec.split("=", 1)[1] in outs for spec in _opt(c, "--runs"))
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
-    assert len(compare) == 3 * 4 + 2   # 3 per model (4 models) + within_bnci + binary vs full
+    # 3 per model (4 models) + within_bnci + binary vs full + 5 protocols x 3 models (normalization)
+    assert len(compare) == 3 * 4 + 2 + 5 * 3
     for c in compare:                                       # compare reads only runs of the matrix
         labels = []
         for spec in _opt(c, "--runs"):

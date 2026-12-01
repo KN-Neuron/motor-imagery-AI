@@ -43,6 +43,10 @@ class DatasetConfig:
     tmin: float = 0.5                    # seconds after cue
     tmax: float = 4.0                    # exclusive: n_times = round((tmax - tmin) * sfreq)
     normalization: str = "zscore_subject_channel"  # per (subject_uid, session), label-free
+    # statistics from all trials of the session ("all", transductive) or only from its first
+    # ``norm_calib_trials`` kept trials in time order ("first_n", a label-free calibration)
+    norm_fit: str = "all"
+    norm_calib_trials: int = 20
     reject_artifacts: bool = False
     subjects: tuple[int, ...] | None = None
     data_dir: str | None = None          # PhysioNet EDF directory; BNCI uses MNE_DATA

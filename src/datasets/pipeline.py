@@ -62,6 +62,10 @@ def _validate(name: str, cfg: DatasetConfig) -> None:
             raise ValueError(f"unknown {what} '{value}', choose from {tuple(allowed)}")
     if cfg.normalization == "exp_moving_standardization":
         raise ValueError("exp_moving_standardization is a continuous-signal method, not supported here")
+    if cfg.norm_fit not in ("all", "first_n"):
+        raise ValueError(f"norm_fit must be 'all' or 'first_n', got {cfg.norm_fit!r}")
+    if cfg.norm_fit == "first_n" and cfg.norm_calib_trials < 2:
+        raise ValueError(f"norm_calib_trials must be >= 2, got {cfg.norm_calib_trials}")
     if not cfg.tmax > cfg.tmin >= 0:
         raise ValueError(f"need 0 <= tmin < tmax, got ({cfg.tmin}, {cfg.tmax})")
     unknown = set(cfg.classes) - set(ALL_CLASSES)
@@ -116,7 +120,9 @@ def _process(rec: RawRecord, name: str, cfg: DatasetConfig, rejected: Counter, e
     if cfg.reject_artifacts:
         local["artifact"] = int(flag.sum())
         X, y, trials, flag = X[~flag], y[~flag], trials[~flag].reset_index(drop=True), flag[~flag]
-    X = normalize_subject(X, cfg.normalization).astype(np.float32)   # per (subject, session), no labels
+    # per (subject, session), no labels; "first_n": statistics only from the earliest trials
+    fit = slice(0, cfg.norm_calib_trials) if cfg.norm_fit == "first_n" else None
+    X = normalize_subject(X, cfg.normalization, fit=fit).astype(np.float32)
     rejected.update(local)
     log.info("[%s] S%02d session %-2s | cues %3d -> kept %3d (%s), dropped %s | EOG %s%s | %d ch",
              name, rec.subject, rec.session, n_cues, len(y), class_counts(y, cfg.classes),
@@ -172,6 +178,7 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
         "dataset": name, "channels": channels, "sfreq": float(cfg.sfreq), "window": (cfg.tmin, cfg.tmax),
         "n_times": int(X.shape[2]), "class_names": list(cfg.classes), "montage": cfg.montage,
         "montage_note": note, "reference": cfg.reference, "normalization": cfg.normalization,
+        "norm_fit": cfg.norm_fit if cfg.norm_fit == "all" else f"first {cfg.norm_calib_trials} trials",
         "filter": {"band": tuple(cfg.band), "causal": cfg.causal,
                    "phase": "minimum" if cfg.causal else "zero"},
         "eog": {"method": cfg.eog, "fit": cfg.eog_fit, "highpass": cfg.eog_highpass,

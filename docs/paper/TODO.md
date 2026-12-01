@@ -98,9 +98,9 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
 
 ## 2. Pozostałe punkty briefu (kod, bez maszyny)
 
-- [ ] Ablacja alignmentu: configi z `normalization: euclidean_alignment` (He i Wu 2020,
+- [x] Ablacja alignmentu (faza `norm`, configi `bipolar3_norm_*`): configi z `normalization: euclidean_alignment` (He i Wu 2020,
       doi:10.1109/TBME.2019.2913914) dla cross-subject i pooled.
-- [ ] Normalizacja i regresja EOG są transduktywne (cała sesja osoby testowej, bez etykiet): opisać w Methods,
+- [x] (normalizacja: wariant `norm_fit: first_n`, 20 prób; regresja EOG w 2b nadal z całej sesji, opisać) Normalizacja i regresja EOG są transduktywne (cała sesja osoby testowej, bez etykiet): opisać w Methods,
       opcjonalnie wariant kalibracyjny (statystyki tylko z sesji treningowej / pierwszych N prób) jako ablacja.
 - [ ] Determinizm torch (`torch.use_deterministic_algorithms`, seedy w DataLoaderze) jako flaga.
 - [ ] PhysioNet within-subject: brak sesji, możliwy podział po runach (np. R04 -> R08, R12) jako analog

@@ -1,0 +1,17 @@
+# Normalization ablation: identical to bipolar3_highpass.yaml (the cross-subject baseline, z-score
+# per subject and session from all its trials) except the normalization.
+# Euclidean Alignment with R from the first 20 trials of each session only (label-free calibration).
+dataset:
+  montage: bipolar3
+  reference: native
+  eog: highpass
+  eog_highpass: 1.0
+  band: [7.0, 30.0]
+  causal: false
+  sfreq: 160.0
+  tmin: 0.5
+  tmax: 4.0
+  normalization: euclidean_alignment
+  norm_fit: first_n
+  norm_calib_trials: 20
+  reject_artifacts: false
