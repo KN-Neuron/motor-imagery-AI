@@ -1,0 +1,20 @@
+# Classes shared by BCI IV 2a and PhysioNet: left hand, right hand, feet (chance 33.3%), 22 shared
+# channels. For cross-dataset transfer and pooling of these two datasets (BCI IV 2b has no feet).
+# PhysioNet: imagery runs R04/R08/R12 (left / right fist) and R06/R10/R14 (both fists dropped, feet).
+dataset:
+  montage: common22
+  reference: native
+  eog: regression_eog         # 2a; PhysioNet uses regression_proxy (override below)
+  eog_fit: calibration
+  band: [7.0, 30.0]
+  causal: false
+  sfreq: 160.0
+  tmin: 0.5
+  tmax: 4.0
+  normalization: zscore_subject_channel
+  reject_artifacts: false
+  classes: [left_hand, right_hand, feet]
+dataset_overrides:
+  physionet:
+    eog: regression_proxy
+    physionet_runs: [R04, R06, R08, R10, R12, R14]

@@ -59,6 +59,10 @@ Zadania z tego wynikające:
 
 ## 1. Klasyfikacja pełna obok binarnej (kod)
 
+Stan 2026-12-01: zrobione poza zapisem pełnych prawdopodobieństw i cytowaniem CSP wieloklasowego.
+Źródło znaczenia T1/T2: strona PhysioNet EEGMMIDB (doi:10.13026/C28G6P), tabela runów w dokumentacji
+`mne.datasets.eegbci.load_data`; cytować też Schalk i in. 2004, IEEE TBME 51(6):1034-1043 (DOI do weryfikacji).
+
 Klasy w zbiorach (źródła pierwotne opisów zbiorów do dopisania w paperze):
 
 | zbiór | klasy | binarnie | pełna | poziom losowy |
@@ -71,25 +75,25 @@ Wspólny zbiór klas dla transferu i pooled: 2a ∩ PhysioNet = {L, P, stopy} (3
 
 Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmian):
 
-- [ ] `DatasetConfig.classes` (domyślnie `("left_hand", "right_hand")`); `pipeline.py` filtruje zdarzenia
+- [x] `DatasetConfig.classes` (domyślnie `("left_hand", "right_hand")`); `pipeline.py` filtruje zdarzenia
       i mapuje `y` według tej listy zamiast stałego `CLASS_NAMES` i `{1, 2}`; `info["class_names"]` z configu.
-- [ ] Adapter PhysioNet: mapowanie T1/T2 zależne od runu (R04/R08/R12 -> lewa/prawa ręka, R06/R10/R14 ->
+- [x] Adapter PhysioNet: mapowanie T1/T2 zależne od runu (R04/R08/R12 -> lewa/prawa ręka, R06/R10/R14 ->
       obie pięści/stopy); `physionet_runs` dla pełnej klasyfikacji = wszystkie sześć runów wyobrażeniowych.
-- [ ] Adapter BNCI 2a: stopy i język już są w adnotacjach (dziś odrzucane w `pipeline.py`).
-- [ ] Ewaluacja: zamiast `p_last` zapis prawdopodobieństw wszystkich klas (albo `p_<klasa>`) w `per_trial.csv`;
+- [x] Adapter BNCI 2a: stopy i język już są w adnotacjach (dziś odrzucane w `pipeline.py`).
+- [ ] (otwarte) Ewaluacja: zamiast `p_last` zapis prawdopodobieństw wszystkich klas (albo `p_<klasa>`) w `per_trial.csv`;
       `run_meta.json` z listą klas i liczbą klas.
-- [ ] Metryki: accuracy, balanced accuracy i kappa Cohena (miara konkursowa 2a,
+- [x] Metryki: accuracy, balanced accuracy i kappa Cohena (miara konkursowa 2a,
       Tangermann i in. 2012, doi:10.3389/fnins.2012.00055; zweryfikować w Crossref);
       `sklearn.metrics.cohen_kappa_score`.
-- [ ] Statystyka: poziom losowy 1/K wszędzie (binomial per osoba, Wilcoxon grupowy, kontrola EOG);
+- [x] Statystyka: poziom losowy 1/K wszędzie (binomial per osoba, Wilcoxon grupowy, kontrola EOG);
       `compare_unified.py` bierze K z `run_meta.json`, odmawia porównania runów o różnej liczbie klas.
-- [ ] Montaż: 4 klasy tylko na `common22` (2a) i pełnym montażu PhysioNet; `bipolar3` (C3, Cz, C4) słabo
+- [x] Montaż: 4 klasy tylko na `common22` (2a) i pełnym montażu PhysioNet; `bipolar3` (C3, Cz, C4) słabo
       rozróżnia stopy i język, w paperze tylko jako wariant binarny.
 - [ ] CSP wieloklasowy: MNE 1.13.2 obsługuje >2 klasy (`component_order="mutual_info"`); sprawdzić w źródłach
       metodę i zacytować oryginał, dodać `csp_lda` z `n_components` dla 22 kanałów.
-- [ ] Kontrola EOG-only dla 4 klas (2a): ta sama funkcja, `y` z listy klas.
-- [ ] Testy syntetyczne: fixture z czterema klasami już istnieje (2a), dodać PhysioNet z runami R06/R10/R14.
-- [ ] Macierz nocna: faza `multiclass` (2a 4 klasy session + within LOSO, PhysioNet 4 klasy within,
+- [x] Kontrola EOG-only dla 4 klas (2a): ta sama funkcja, `y` z listy klas.
+- [x] Testy syntetyczne: fixture z czterema klasami już istnieje (2a), dodać PhysioNet z runami R06/R10/R14.
+- [x] Macierz nocna: faza `multiclass` (2a 4 klasy session + within LOSO, PhysioNet 4 klasy within,
       transfer 3-klasowy PhysioNet -> 2a).
 
 ## 2. Pozostałe punkty briefu (kod, bez maszyny)

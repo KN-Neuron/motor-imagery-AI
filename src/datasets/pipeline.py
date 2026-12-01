@@ -20,7 +20,7 @@ import pandas as pd
 from src.data.normalization import NORMALIZATIONS, normalize_subject
 from src.datasets.adapters import get_adapter
 from src.datasets.contract import (
-    CLASS_NAMES,
+    ALL_CLASSES,
     DATASETS,
     EOG_FIT_SOURCES,
     EOG_METHODS,
@@ -37,8 +37,8 @@ from src.logging_ui import data_badge, effective_source, set_data_source
 
 log = logging.getLogger(__name__)
 
-# cue annotation -> event code; feet / tongue (BCI IV 2a) are filtered out explicitly below
-_EVENT_ID = {"left_hand": 1, "right_hand": 2, "feet": 3, "tongue": 4}
+# cue annotation -> event code; classes not in ``cfg.classes`` are filtered out explicitly below
+_EVENT_ID = {name: i + 1 for i, name in enumerate(ALL_CLASSES)}
 
 
 def _config(cfg) -> DatasetConfig:
@@ -64,6 +64,14 @@ def _validate(name: str, cfg: DatasetConfig) -> None:
         raise ValueError("exp_moving_standardization is a continuous-signal method, not supported here")
     if not cfg.tmax > cfg.tmin >= 0:
         raise ValueError(f"need 0 <= tmin < tmax, got ({cfg.tmin}, {cfg.tmax})")
+    unknown = set(cfg.classes) - set(ALL_CLASSES)
+    if unknown or len(cfg.classes) < 2 or len(set(cfg.classes)) != len(cfg.classes):
+        raise ValueError(f"classes must be >= 2 distinct names from {ALL_CLASSES}, got {cfg.classes}")
+
+
+def class_counts(y: np.ndarray, classes) -> str:
+    """'left_hand 10 / right_hand 9' for the log."""
+    return " / ".join(f"{c} {int((y == i).sum())}" for i, c in enumerate(classes))
 
 
 def _filter(raw: mne.io.BaseRaw, cfg: DatasetConfig) -> None:
@@ -91,15 +99,18 @@ def _process(rec: RawRecord, name: str, cfg: DatasetConfig, rejected: Counter, e
     if len(events) != len(rec.trials):
         raise ValueError(f"{name} subject {rec.subject}: {len(events)} cue annotations but "
                          f"{len(rec.trials)} rows in trials")
-    lr = np.isin(events[:, 2], (1, 2))
-    local["other_class"] = int((~lr).sum())
-    idx = np.flatnonzero(lr)
-    epochs = mne.Epochs(raw, events[idx], {"left_hand": 1, "right_hand": 2}, tmin=cfg.tmin,
+    codes = [_EVENT_ID[c] for c in cfg.classes]
+    wanted = np.isin(events[:, 2], codes)
+    local["other_class"] = int((~wanted).sum())
+    idx = np.flatnonzero(wanted)
+    present = {c: _EVENT_ID[c] for c in cfg.classes if _EVENT_ID[c] in set(events[idx, 2])}
+    epochs = mne.Epochs(raw, events[idx], present, tmin=cfg.tmin,
                         tmax=cfg.tmax - 1.0 / cfg.sfreq, baseline=None, preload=True, verbose=False)
     keep = idx[epochs.selection]
     local["boundary"] = len(idx) - len(keep)
     X = epochs.get_data().astype(np.float32)
-    y = (events[keep, 2] == 2).astype(np.int64)
+    code_to_y = {code: i for i, code in enumerate(codes)}
+    y = np.array([code_to_y[c] for c in events[keep, 2]], dtype=np.int64)
     trials = rec.trials.iloc[keep].reset_index(drop=True)
     flag = trials["artifact"].to_numpy(dtype=bool)
     if cfg.reject_artifacts:
@@ -107,8 +118,8 @@ def _process(rec: RawRecord, name: str, cfg: DatasetConfig, rejected: Counter, e
         X, y, trials, flag = X[~flag], y[~flag], trials[~flag].reset_index(drop=True), flag[~flag]
     X = normalize_subject(X, cfg.normalization).astype(np.float32)   # per (subject, session), no labels
     rejected.update(local)
-    log.info("[%s] S%02d session %-2s | cues %3d -> kept %3d (L %d / R %d), dropped %s | EOG %s%s | %d ch",
-             name, rec.subject, rec.session, n_cues, len(y), int((y == 0).sum()), int((y == 1).sum()),
+    log.info("[%s] S%02d session %-2s | cues %3d -> kept %3d (%s), dropped %s | EOG %s%s | %d ch",
+             name, rec.subject, rec.session, n_cues, len(y), class_counts(y, cfg.classes),
              dict(local), report.method,
              f" fit={report.fit_source}" + (" (FALLBACK: no calibration block)" if report.fell_back else "")
              if report.fit_source else "", len(raw.ch_names))
@@ -153,9 +164,13 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
     X = np.concatenate([p[0] for p in parts])
     y = np.concatenate([p[1] for p in parts])
     meta = pd.concat([p[2] for p in parts], ignore_index=True)
+    missing = [c for i, c in enumerate(cfg.classes) if not (y == i).any()]
+    if missing:   # e.g. feet requested from BCI IV 2b, which has only left / right hand
+        raise ValueError(f"{name}: no trials of classes {missing}; this dataset cannot be "
+                         f"evaluated with classes {list(cfg.classes)}")
     info = {
         "dataset": name, "channels": channels, "sfreq": float(cfg.sfreq), "window": (cfg.tmin, cfg.tmax),
-        "n_times": int(X.shape[2]), "class_names": list(CLASS_NAMES), "montage": cfg.montage,
+        "n_times": int(X.shape[2]), "class_names": list(cfg.classes), "montage": cfg.montage,
         "montage_note": note, "reference": cfg.reference, "normalization": cfg.normalization,
         "filter": {"band": tuple(cfg.band), "causal": cfg.causal,
                    "phase": "minimum" if cfg.causal else "zero"},
@@ -168,9 +183,9 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
     }
     per_subj = meta.groupby("subject_uid").size()
     log.info("%s [%s] DONE in %.0f s: X %s float32, %d subjects, trials/subject min %d / median %d / max %d, "
-             "L %d / R %d, rejected %s, channels %s", badge, name, time.time() - t0, X.shape, len(per_subj),
-             per_subj.min(), int(per_subj.median()), per_subj.max(), int((y == 0).sum()),
-             int((y == 1).sum()), dict(rejected), channels)
+             "%s, rejected %s, channels %s", badge, name, time.time() - t0, X.shape, len(per_subj),
+             per_subj.min(), int(per_subj.median()), per_subj.max(), class_counts(y, cfg.classes),
+             dict(rejected), channels)
     return UnifiedData(X=X, y=y, meta=meta, info=info)
 
 

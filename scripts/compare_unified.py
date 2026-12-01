@@ -14,7 +14,8 @@ Tests: per subject exact binomial vs chance (``n_correct`` rounded down when it 
 per condition one-sided Wilcoxon vs chance; per dataset Friedman over conditions (>= 3, complete
 subjects) and paired Wilcoxon (two-sided) vs ``--reference`` or all pairs, Holm within each dataset;
 effect size: matched-pairs rank-biserial; CIs: bootstrap over subjects. Information transfer rate
-(Wolpaw) per subject with N = 1 / chance classes, mean over subjects.
+(Wolpaw) per subject, mean over subjects. The number of classes K of each run comes from its
+run_meta.json (chance = 1 / K); tests compare only runs with the same K.
 """
 
 from __future__ import annotations
@@ -50,9 +51,11 @@ def load_run(label: str, path: Path) -> pd.DataFrame:
     """per_subject.csv of one run -> long table (run, pipeline, condition, dataset, subject_uid)."""
     per = pd.read_csv(path / "per_subject.csv")
     meta_f = path / "run_meta.json"
-    protocol = json.loads(meta_f.read_text()).get("protocol") if meta_f.exists() else None
-    if protocol is None and meta_f.exists():
-        protocol = json.loads(meta_f.read_text()).get("args", {}).get("mode")
+    meta = json.loads(meta_f.read_text()) if meta_f.exists() else {}
+    protocol = meta.get("protocol") or meta.get("args", {}).get("mode")
+    # number of classes per dataset from the loader info (older runs and the EOG control: binary)
+    k_by_ds = {ds: len(i["class_names"]) for ds, i in (meta.get("info") or {}).items()
+               if isinstance(i, dict) and i.get("class_names")}
     if "subject_uid" not in per:
         if per["subject"].astype(str).str.contains(":").all():
             per["subject_uid"] = per["subject"].astype(str)
@@ -67,6 +70,10 @@ def load_run(label: str, path: Path) -> pd.DataFrame:
     per["run"] = label
     per["protocol"] = protocol or "unknown"
     per["condition"] = label + ":" + per["pipeline"]
+    per["n_classes"] = per["dataset"].map(k_by_ds).fillna(2).astype(int)
+    for col in ("bal_acc", "kappa"):
+        if col not in per:
+            per[col] = np.nan
     return per[
         [
             "run",
@@ -78,13 +85,19 @@ def load_run(label: str, path: Path) -> pd.DataFrame:
             "n_trials",
             "n_correct",
             "acc",
+            "bal_acc",
+            "kappa",
+            "n_classes",
         ]
     ]
 
 
-def summary_table(long: pd.DataFrame, alpha: float, chance: float) -> pd.DataFrame:
+def summary_table(long: pd.DataFrame, alpha: float, chance_override: float | None) -> pd.DataFrame:
+    """Chance per condition = 1 / number of classes of that run, unless ``chance_override``."""
     rows = []
     for (ds, cond), g in long.groupby(["dataset", "condition"], sort=True):
+        k = int(g.n_classes.iloc[0])
+        chance = chance_override or 1.0 / k
         lo, hi = bootstrap_ci(g.acc.values)
         sig = significant(n_correct_for_test(g.n_correct), g.n_trials.astype(int), alpha, chance)
         n_tr = int(g.n_trials.median())
@@ -93,6 +106,8 @@ def summary_table(long: pd.DataFrame, alpha: float, chance: float) -> pd.DataFra
                 dataset=ds,
                 condition=cond,
                 protocol=g.protocol.iloc[0],
+                n_classes=k,
+                chance=chance,
                 n_subjects=len(g),
                 mean=g.acc.mean(),
                 ci_lo=lo,
@@ -105,8 +120,10 @@ def summary_table(long: pd.DataFrame, alpha: float, chance: float) -> pd.DataFra
                 subject_threshold=binomial_threshold(n_tr, alpha, chance),
                 frac_subjects_significant=float(sig.mean()),
                 p_group_above_chance=above_chance(g.acc.values, chance)["p"],
-                # Wolpaw ITR per subject, then mean over subjects; N classes = 1 / chance
-                itr_bits=float(np.mean(itr := wolpaw_itr(g.acc.values, round(1 / chance)))),
+                bal_acc=g.bal_acc.mean(),
+                kappa=g.kappa.mean(),
+                # Wolpaw ITR per subject, then mean over subjects
+                itr_bits=float(np.mean(itr := wolpaw_itr(g.acc.values, k))),
                 itr_ci_lo=bootstrap_ci(itr)[0],
                 itr_ci_hi=bootstrap_ci(itr)[1],
             )
@@ -116,7 +133,8 @@ def summary_table(long: pd.DataFrame, alpha: float, chance: float) -> pd.DataFra
 
 def paired_table(long: pd.DataFrame, reference: str | None) -> tuple[pd.DataFrame, pd.DataFrame]:
     paired, omni = [], []
-    for ds, g in long.groupby("dataset", sort=True):
+    # accuracies with different numbers of classes are not comparable: test only within one K
+    for (ds, k), g in long.groupby(["dataset", "n_classes"], sort=True):
         wide = g.pivot_table(index="subject_uid", columns="condition", values="acc")
         conds = list(wide.columns)
         if reference is not None and reference not in conds:
@@ -136,6 +154,7 @@ def paired_table(long: pd.DataFrame, reference: str | None) -> tuple[pd.DataFram
             rows.append(
                 dict(
                     dataset=ds,
+                    n_classes=k,
                     condition=a_,
                     versus=b_,
                     n_pairs=len(both),
@@ -157,12 +176,13 @@ def paired_table(long: pd.DataFrame, reference: str | None) -> tuple[pd.DataFram
         complete = wide.dropna()
         if complete.shape[1] >= 3 and len(complete) >= 2:
             omni.append(
-                dict(dataset=ds, conditions=" | ".join(complete.columns), **friedman(complete))
+                dict(dataset=ds, n_classes=k, conditions=" | ".join(complete.columns),
+                     **friedman(complete))
             )
     return pd.DataFrame(paired), pd.DataFrame(omni)
 
 
-def plot_dataset(g: pd.DataFrame, s: pd.DataFrame, path: Path, chance: float) -> None:
+def plot_dataset(g: pd.DataFrame, s: pd.DataFrame, path: Path) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -175,7 +195,8 @@ def plot_dataset(g: pd.DataFrame, s: pd.DataFrame, path: Path, chance: float) ->
     for _, row in wide.iterrows():
         ax.plot(x, row.values, color="0.75", lw=0.8, marker="o", ms=3, zorder=1)
     ax.plot(x, wide.mean().values, color="k", lw=2, marker="D", ms=6, label="mean", zorder=2)
-    ax.axhline(100 * chance, color="0.4", ls=":", lw=1, label="chance")
+    for c in sorted(set(s.chance)):
+        ax.axhline(100 * c, color="0.4", ls=":", lw=1, label=f"chance ({100 * c:.0f}%)")
     thr = s.subject_threshold.median()
     if np.isfinite(thr):
         ax.axhline(
@@ -209,26 +230,35 @@ def to_markdown(
     if len(protocols) > 1:
         L.append(f"**Warning:** runs mix protocols {protocols}; do not compare them in one test.\n")
     for ds, s in summ.groupby("dataset"):
+        L += [f"## {ds}\n"]
+        if s.n_classes.nunique() > 1:
+            L.append(
+                f"Runs with {sorted(set(s.n_classes))} classes: accuracies are not comparable "
+                "across them (different chance); compare ITR and kappa, paired tests are run only "
+                "within the same number of classes.\n"
+            )
         L += [
-            f"## {ds}\n",
-            "| condition | N | mean [CI] | median | SD | range | % subj. significant | "
+            "| condition | K | N | mean [CI] | median | SD | range | kappa | % subj. significant | "
             "p group > chance | ITR bit/trial [CI] |",
-            "|---|---|---|---|---|---|---|---|---|",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for _, r in s.iterrows():
             L.append(
-                f"| {r.condition} | {r.n_subjects} | "
+                f"| {r.condition} | {r.n_classes} | {r.n_subjects} | "
                 f"{pct(r['mean'])} [{pct(r.ci_lo)}, {pct(r.ci_hi)}] | "
                 f"{pct(r['median'])} | {pct(r.sd)} | {pct(r['min'])}-{pct(r['max'])} | "
+                f"{r.kappa:.3f} | "
                 f"{pct(r.frac_subjects_significant)} | {r.p_group_above_chance:.2g} | "
                 f"{r.itr_bits:.3f} [{r.itr_ci_lo:.3f}, {r.itr_ci_hi:.3f}] |"
             )
-        thr = s.subject_threshold.median()
-        L.append(
-            "\nPer-subject threshold at the median number of test trials "
-            f"({int(s.median_trials.median())}):"
-            f" {pct(thr) if np.isfinite(thr) else 'unreachable'}%.\n"
-        )
+        for k, sk in s.groupby("n_classes"):
+            thr = sk.subject_threshold.median()
+            L.append(
+                f"\nPer-subject threshold, {k} classes, at the median number of test trials "
+                f"({int(sk.median_trials.median())}):"
+                f" {pct(thr) if np.isfinite(thr) else 'unreachable'}%."
+            )
+        L.append("")
         o = omni[omni.dataset == ds] if len(omni) else omni
         for _, r in o.iterrows():
             L.append(
@@ -273,7 +303,8 @@ def main(argv=None):
         help="keep only these pipelines (e.g. one model across EOG variants); default all",
     )
     ap.add_argument("--alpha", type=float, default=0.05)
-    ap.add_argument("--chance", type=float, default=0.5)
+    ap.add_argument("--chance", type=float, default=None,
+                    help="override chance level; default 1 / number of classes of each run")
     ap.add_argument("--no-figures", action="store_true")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
@@ -297,7 +328,7 @@ def main(argv=None):
     if not a.no_figures:
         for ds, g in long.groupby("dataset"):
             f = out / f"per_subject_{ds}.png"
-            plot_dataset(g, summ[summ.dataset == ds], f, a.chance)
+            plot_dataset(g, summ[summ.dataset == ds], f)
             figs.append(f)
     long.to_csv(out / "conditions.csv", index=False)
     summ.to_csv(out / "summary.csv", index=False)

@@ -33,6 +33,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.datasets import DatasetConfig, load_dataset  # noqa: E402
 from src.datasets.contract import UnifiedData  # noqa: E402
+from src.datasets.pipeline import class_counts  # noqa: E402
 from src.eval.nlnso import run_nlnso  # noqa: E402
 from src.eval.pipelines import make_registry  # noqa: E402
 from src.eval.provenance import code_hash, provenance  # noqa: E402
@@ -94,10 +95,11 @@ def eog_control_step(datasets, cfgs: dict, session_split: dict, out: Path) -> pd
             log.info("EOG control: %s has no EOG channels, skipped", n)
             continue
         train_s, test_s = session_split[n]
-        per, tr = run_eog_control(records, train_s, test_s, tmin=cfg.tmin, tmax=cfg.tmax)
+        per, tr = run_eog_control(records, train_s, test_s, tmin=cfg.tmin, tmax=cfg.tmax,
+                                  classes=cfg.classes)
         per["dataset"] = tr["dataset"] = n
         per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
-        v = eog_control_verdict(per)
+        v = eog_control_verdict(per, chance=1.0 / len(cfg.classes))
         rows.append(dict(dataset=n, **v))
         msg = ("EOG control [%s]: EOG alone gives %.1f%% (range %.1f-%.1f%%), group p=%.3g, "
                "%d/%d subjects significant")
@@ -188,11 +190,16 @@ def main(argv=None):
     set_data_source(actual)
     banner("2/3 DATA SUMMARY")
     summary = pd.DataFrame([dict(dataset=n, source=d.info["data_source"], subjects=d.meta.subject_uid.nunique(),
-                                 trials=len(d.y), left=int((d.y == 0).sum()), right=int((d.y == 1).sum()),
+                                 trials=len(d.y), classes=class_counts(d.y, d.info["class_names"]),
                                  shape=f"{d.X.shape[1]}x{d.X.shape[2]}", sfreq=d.info["sfreq"],
                                  eog=d.info["eog"]["method"], dropped=str(d.info["rejected"]))
                             for n, d in data.items()])
     table(summary, "Data summary")
+    class_sets = {n: tuple(d.info["class_names"]) for n, d in data.items()}
+    if a.mode in ("cross", "pooled") and len(set(class_sets.values())) > 1:
+        raise SystemExit(f"--mode {a.mode} needs the same classes in every dataset, got "
+                         f"{class_sets}; set `classes` in the config (e.g. the shared left_hand, "
+                         "right_hand, feet)")
     for n, d in data.items():
         log.info("origin [%s]: %s%s", n, (d.info["origins"] or ["-"])[0],
                  f" (+{len(d.info['origins']) - 1} more)" if len(d.info["origins"]) > 1 else "")

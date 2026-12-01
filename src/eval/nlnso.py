@@ -82,9 +82,27 @@ def aggregate_trials(trial_rows) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(name, subject, fold, seed, y, pred, p_last) rows -> (per_subject_df, per_trial_df)."""
     trials = pd.DataFrame(trial_rows, columns=["pipeline", "subject", "fold", "seed", "y", "pred", "p_last"])
     trials["correct"] = (trials.y == trials.pred).astype(int)
-    per = (trials.groupby(["pipeline", "subject", "seed"]).agg(
-        n_trials=("correct", "size"), n_correct=("correct", "sum")).reset_index())
+    keys = ["pipeline", "subject", "seed"]
+    per = trials.groupby(keys).agg(n_trials=("correct", "size"),
+                                   n_correct=("correct", "sum")).reset_index()
     per["acc"] = per.n_correct / per.n_trials
+    # balanced accuracy and Cohen's kappa (the BCI Competition IV 2a metric) per (subject, seed)
+    extra = trials.groupby(keys).apply(_agreement, include_groups=False).reset_index()
+    per = per.merge(extra, on=keys)
     per = per.groupby(["pipeline", "subject"]).agg(
-        n_trials=("n_trials", "first"), n_correct=("n_correct", "mean"), acc=("acc", "mean")).reset_index()
+        n_trials=("n_trials", "first"), n_correct=("n_correct", "mean"), acc=("acc", "mean"),
+        bal_acc=("bal_acc", "mean"), kappa=("kappa", "mean")).reset_index()
     return per, trials
+
+
+def _agreement(g: pd.DataFrame) -> pd.Series:
+    from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score
+
+    labels = np.union1d(g.y.unique(), g.pred.unique())
+    if len(labels) < 2:   # a single class in y and pred: kappa undefined, agreement is perfect
+        return pd.Series({"bal_acc": float((g.y == g.pred).mean()), "kappa": np.nan})
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")   # one class in y: sklearn warns, value still defined
+        return pd.Series({"bal_acc": balanced_accuracy_score(g.y, g.pred),
+                          "kappa": cohen_kappa_score(g.y, g.pred)})

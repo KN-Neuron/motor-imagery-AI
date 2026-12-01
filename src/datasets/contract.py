@@ -22,7 +22,10 @@ MONTAGES = ("common22", "bipolar3", "all")  # "all": PhysioNet only, every chann
 EOG_METHODS = ("regression_eog", "regression_proxy", "highpass", "none")
 EOG_FIT_SOURCES = ("calibration", "session")
 REFERENCES = ("native", "car")
-CLASS_NAMES = ("left_hand", "right_hand")  # y = 0, 1
+CLASS_NAMES = ("left_hand", "right_hand")  # default classes, y = 0, 1 (binary)
+# every cue class an adapter may annotate; ``DatasetConfig.classes`` picks a subset, y = its index
+# (2a: + feet, tongue; PhysioNet hands/feet runs: both_fists, feet)
+ALL_CLASSES = ("left_hand", "right_hand", "feet", "tongue", "both_fists")
 META_COLUMNS = ("dataset", "subject", "subject_uid", "session", "run", "trial", "artifact_flag")
 PROXY_CHANNELS = ("Fp1", "Fp2", "AF7", "AF8", "F7", "F8")
 
@@ -45,6 +48,7 @@ class DatasetConfig:
     data_dir: str | None = None          # PhysioNet EDF directory; BNCI uses MNE_DATA
     physionet_exclude: str = "koellod2023"
     physionet_runs: tuple[str, ...] = ("R04", "R08", "R12")
+    classes: tuple[str, ...] = CLASS_NAMES  # y = index in this tuple; other classes dropped
 
 
 @dataclass
@@ -74,7 +78,7 @@ class EogReport:
 @dataclass
 class UnifiedData:
     X: np.ndarray                        # float32 (n_trials, n_channels, n_times), volts
-    y: np.ndarray                        # 0 = left_hand, 1 = right_hand
+    y: np.ndarray                        # index in info["class_names"] (default 0 left, 1 right)
     meta: pd.DataFrame                   # columns META_COLUMNS
     info: dict = field(default_factory=dict)  # channels, sfreq, window, filter, eog, reference, rejected, ...
 

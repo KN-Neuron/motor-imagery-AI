@@ -92,6 +92,8 @@ Everything lands in `results/paper/` (one directory per run, `logs/`, `status.ts
 | EOG handling ablation at 7-30 Hz, within subject | train session T -> E (2a), 1-3 -> 4-5 (2b) | `run_unified.py --mode session --config configs/unified/bipolar3_{no_eog,regression_eog}.yaml --datasets bci_iv_2a bci_iv_2b` |
 | EOG handling ablation, wide band 0.5-30 Hz | same | `run_unified.py --mode session --config configs/unified/bipolar3_wb_{no_eog,highpass,regression_eog}.yaml --datasets bci_iv_2a bci_iv_2b` |
 | 22 channels, 2a | same | `run_unified.py --mode session --config configs/unified/common22_regression.yaml --datasets bci_iv_2a --pipelines csp_lda_k4 ts_lr eegnet shallow` |
+| full classification, 2a (4 classes) and PhysioNet (4 classes) | session (2a), N-LNSO / LOSO | `run_unified.py --config configs/unified/common22_4class.yaml --mode {session,within} --pipelines csp_lda ts_lr eegnet shallow` |
+| transfer on the shared classes (left, right, feet) | train PhysioNet, test 2a | `run_unified.py --config configs/unified/common22_3class.yaml --mode cross --train-dataset physionet --test-dataset bci_iv_2a --datasets physionet bci_iv_2a` |
 | ocular leakage control | EOG channels only, same split | `run_unified.py ... --eog-control` (inside any session run) or `run_eog_control.py --out results/paper/eog_control` |
 | cross-subject inside a dataset | N-LNSO (PhysioNet 5 folds), LOSO for 2a / 2b | `run_unified.py --mode within --n-outer 0 --min-val-subjects 2 --datasets bci_iv_2a bci_iv_2b` |
 | cross-dataset transfer | train PhysioNet, test all 2a / 2b subjects | `run_unified.py --mode cross --train-dataset physionet --test-dataset bci_iv_2a --datasets physionet bci_iv_2a` |
@@ -99,6 +101,8 @@ Everything lands in `results/paper/` (one directory per run, `logs/`, `status.ts
 | statistics | paired by `subject_uid` | `compare_unified.py --runs reg=... none=... hp=... --reference reg:csp_lda_k2 --out ...` |
 
 Why two bands: at 7-30 Hz the band-pass already removes what the `highpass` EOG method (1 Hz) would cut, so `highpass` equals `none` there (X differs by <0.1% on real 2a/2b data) and `bipolar3_highpass` is in effect "no EOG removal"; it stays the common baseline of the cross-subject runs, described as such. The EOG methods only differ in the wide band, where slow ocular activity is still in the EEG. Comparisons run per model, against `none` in the same band.
+
+Binary vs full classification: the class set is a config key (`classes`, default left and right hand, so every older config stays binary). PhysioNet cue codes T1/T2 mean left/right fist in runs 4, 8, 12 and both fists/both feet in runs 6, 10, 14; the adapter names them by run. Accuracy, its chance level (1/K), the per-subject binomial threshold, Cohen's kappa (the competition metric for 2a) and the Wolpaw ITR are reported per run; `compare_unified.py` runs paired tests only between runs with the same number of classes and compares binary with full classification through ITR and kappa.
 
 Only `--mode session` numbers may be compared with the competition or with within-session benchmarks; the other modes test unseen subjects. `compare_unified.py` writes `report.md`, CSVs and a per-subject figure: per-subject exact binomial test against chance, group Wilcoxon against chance, Friedman over conditions, paired Wilcoxon with Holm correction and the rank-biserial effect size, bootstrap CIs over subjects. Seeds are averaged per subject before any test; the subject is the independent unit.
 

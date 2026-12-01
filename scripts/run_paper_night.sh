@@ -12,20 +12,23 @@
 #   pooled   all datasets pooled, folds stratified by dataset, with and without a per-subject trial cap
 #   eog      EOG-only classifier on its own (scripts/run_eog_control.py)
 #   compare  paired tests and tables over the runs above (scripts/compare_unified.py)
+#   multiclass  full classification: 2a and PhysioNet 4 classes, PhysioNet -> 2a on 3 shared classes,
+#            binary vs full on 2a through ITR and kappa
 #   typing   ITR and typing speed with the BrainBoard speller per model (scripts/typing_cost.py)
 # Options (env): ROOT=results/paper  SEEDS="0 1 2 3 4"  EPOCHS=50  DEVICE=cuda|mps|cpu  DRY_RUN=1
-#                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)  PIPES22="csp_lda_k4 ts_lr eegnet shallow"
+#                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)  PIPES22="csp_lda_k4 ts_lr eegnet shallow"  PIPES4="csp_lda ts_lr eegnet shallow" (full classification)
 # Output: $ROOT/<run>/ (per_subject, per_trial, summary, run_meta, run.log), $ROOT/logs/<step>.log,
 #         $ROOT/status.tsv (step, start, end, exit code), $ROOT/env/ (git, pip freeze), $ROOT/compare_*/
 # Interrupted? Run the same command again: every run uses --resume, finished (pipeline, dataset) parts
 # are loaded from $ROOT/<run>/parts. Epoch caches live in cache/unified (keyed by preprocessing code).
 cd "$(dirname "$0")/.."
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within cross pooled eog compare typing}"
+PHASES="${PHASES:-session within cross pooled eog compare multiclass typing}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PIPES="${PIPES:-csp_lda_k2 ts_lr eegnet shallow}"
 PIPES22="${PIPES22:-csp_lda_k4 ts_lr eegnet shallow}"
+PIPES4="${PIPES4:-csp_lda ts_lr eegnet shallow}"
 DD=${DATA_DIR:+--data-dir "$DATA_DIR"}
 DEV=${DEVICE:+--device "$DEVICE"}
 BNCI="bci_iv_2a bci_iv_2b"
@@ -120,6 +123,25 @@ for phase in $PHASES; do
       run compare_within_bnci python scripts/compare_unified.py \
         --runs "hp=$ROOT/within_bipolar3_highpass_bnci" "reg=$ROOT/within_bipolar3_regression_eog_bnci" \
         --out "$ROOT/compare_within_bnci" ;;
+    multiclass)
+      # full classification next to the binary one: 2a 4 classes, PhysioNet 4 classes, transfer on
+      # the 3 shared classes (left, right, feet); compare against binary via ITR and kappa
+      # shellcheck disable=SC2086
+      unified session_common22_4class common22_4class --mode session --datasets bci_iv_2a \
+        --pipelines $PIPES4 --eog-control
+      # shellcheck disable=SC2086
+      unified within_common22_4class_bci_iv_2a common22_4class --mode within --datasets bci_iv_2a \
+        --pipelines $PIPES4 --n-outer 0 --min-val-subjects 2
+      # shellcheck disable=SC2086
+      unified within_common22_4class_physionet common22_4class --mode within --datasets physionet \
+        --pipelines $PIPES4 --n-outer 5
+      # shellcheck disable=SC2086
+      unified cross_physionet_to_bci_iv_2a_3class common22_3class --mode cross \
+        --datasets physionet bci_iv_2a --train-dataset physionet --test-dataset bci_iv_2a \
+        --pipelines $PIPES4 --min-val-subjects 5
+      run compare_binary_vs_full_2a python scripts/compare_unified.py \
+        --runs "bin=$ROOT/session_common22_regression" "full=$ROOT/session_common22_4class" \
+        --out "$ROOT/compare_binary_vs_full_2a" ;;
     typing)
       # offline accuracy -> ITR and typing speed with the BrainBoard speller, per model
       for p in $PIPES; do
