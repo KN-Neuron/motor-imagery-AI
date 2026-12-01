@@ -6,6 +6,57 @@ Zrobione w kodzie: protokół within-subject między sesjami, kontrola EOG-only 
 (binomial per osoba, Wilcoxon, Friedman, Holm, rank-biserial), ablacja EOG w paśmie szerokim,
 `run_paper_night.sh`, sekcja Reproduce w README.
 
+## 0. Dlaczego binarnie: BrainBoard (kontekst do Introduction i Discussion)
+
+Źródło: [KN-Neuron/BrainBoard](https://github.com/KN-Neuron/BrainBoard) (submoduły `BrainBoard-Keyboard`,
+`motor-imagery-experiment`, to repo). Stan przejrzany 2026-12-01.
+
+- Klawiatura ma trzy polecenia: wyobrażenie lewej ręki (ruch w lewo), prawej (w prawo) i świadome
+  mrugnięcie (zatwierdzenie). Zatwierdzenie idzie przez EOG (detektor mrugnięć na Fp1/Fp2 albo BioAmp EXG),
+  więc od MI potrzebne są tylko 2 klasy. To jest uzasadnienie binarnej klasyfikacji: najmniej klas
+  = najwyższa trafność na decyzję przy kilkunastu kanałach suchego czepka (BrainAccess MIDI, 16 kanałów).
+- Układy: Hex-O-Spell (6 sektorów × 6 liter, statyczny), Ring-O-Spell (`BigramAdaptiveLayout`: litery
+  przestawiane po każdym znaku według P(następna | poprzednia) z polskich bigramów), drzewo Huffmana
+  (L/R schodzi poziom w dół, liść zatwierdza literę). Gałąź `WD-simulation`: algorytm genetyczny układa
+  30 znaków w 6 sektorach, minimalizując liczbę kroków (ruchy + zatwierdzenia) na fragmencie „Pana Tadeusza”.
+- Braki tam: `data/language/*.json` (bigramy, słowa) są w `.gitignore`, a skryptu, który je liczy, nie ma
+  w repo; GA działa na jednym akapicie i bez polskich znaków, więc układ jest dopasowany do tego tekstu.
+- Domyślny model klawiatury (`data/model/final_best.pth`) to binarny EEGNet z PhysioNet, 64 kanały, 160 Hz:
+  najpewniej konfiguracja z ~84%, którą to repo pokazało jako głównie sygnał oka (README, wiersz 2-3).
+
+Wnioski dla papera:
+
+- **Wspólny wątek oka.** W PhysioNet wskazówka pojawia się z lewej lub prawej strony ekranu, a w klawiaturze
+  użytkownik patrzy na sektor po lewej lub prawej. W obu przypadkach kierunek wzroku koreluje z klasą, więc
+  dekoder MI może nauczyć się wzroku (HEOG). Do tego mrugnięcie jest celowym sygnałem sterującym, czyli
+  artefakt oczny pojawia się w danych z założenia. Kontrola EOG-only i regresja EOG z tego repo są więc
+  warunkiem uczciwego sterowania, nie tylko porządkiem w ewaluacji.
+- **Binarnie vs pełna klasyfikacja: porównywać przez ITR, nie trafność.** Wolpaw i in. 2002,
+  Clin Neurophysiol 113:767-791, doi:10.1016/S1388-2457(02)00057-3 (sprawdzone w Crossref). Binarnie 66,6%
+  daje 0,081 bit/próbę; tyle samo daje 49,6% przy 3 klasach i 40,3% przy 4. Binarnie 83,5% (z okiem)
+  to 0,354 bit, odpowiednik 58,0% przy 4 klasach. Pełna klasyfikacja może więc dać więcej informacji
+  na decyzję mimo niższej trafności, ale klawiatura z 3 poleceniami potrzebuje tylko 2 klas MI.
+- **Od trafności do szybkości pisania** (`src/eval/typing_cost.py`, `scripts/typing_cost.py`, dokładny
+  łańcuch Markowa na pierścieniach spellera, założenia w docstringu). Układ statyczny 5×6 BrainBoard,
+  litery równo ważone, 4 s na akcję: bez błędów 4,7 akcji/znak (3,19 znaku/min); 83,5% -> 5,72 akcji
+  (2,62/min); 66,6% -> 7,66 akcji (1,96/min). Wyciek oka zawyża szybkość pisania o około 1/3, a ITR
+  4,4× (0,354 vs 0,081 bit): dwa mrugnięcia na znak i krótkie pierścienie tłumią wpływ błędów MI.
+  Wcześniejsze przybliżenie 1/(2P-1) (~2×) dotyczyło jednego kroku i przeszacowywało efekt.
+
+Zadania z tego wynikające:
+
+- [x] Ten paper: ITR (Wolpaw) w `compare_unified.py` i koszt znaku w spellerze BrainBoard per osoba
+      (`scripts/typing_cost.py`, faza `typing` w nocnym skrypcie). Do Discussion, z założeniami.
+- [ ] Ten paper: częstości znaków z polskiego korpusu (`--text`) zamiast równych wag; korpus z licencją.
+- [ ] Osobny paper: porównanie układów (Ring z bigramami, Hex, Huffman, układ z GA) na polskim korpusie,
+      najlepiej z danymi online z BrainAccess; odtworzyć skrypt bigramów, GA na dużym korpusie z polskimi
+      znakami i ocena na odłożonym tekście. Uwaga dla BrainBoard: w sektorze litery stoją w kolejności
+      rankingu, a kursor chodzi po pierścieniu, więc ułożenie naprzemienne wokół pozycji 0 jest tańsze.
+- [ ] Hex-O-Spell: źródło pierwotne (Blankertz i in., Berlin BCI) do weryfikacji w Crossref
+      (zapytanie z 2026-12-01 odrzucone przez limit API).
+- [ ] Protokół `motor-imagery-experiment`: wskazówka i okno MI na środku ekranu, fiksacja przez całe okno
+      MI, nagrywany EOG; sprawdzić, czy obraz wskazówki nie stoi z boku ekranu.
+
 ## 1. Klasyfikacja pełna obok binarnej (kod)
 
 Klasy w zbiorach (źródła pierwotne opisów zbiorów do dopisania w paperze):

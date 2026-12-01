@@ -44,6 +44,10 @@ def test_matrix_is_well_formed(tmp_path):
     assert len(set(outs)) == len(outs)                      # no two runs share an output directory
     assert sum("--eog-control" in c for c in unified) == 1
     assert any(c[1] == "scripts/run_eog_control.py" for c in cmds)
+    typing = [c for c in cmds if c[1] == "scripts/typing_cost.py"]
+    assert len(typing) == 4
+    for c in typing:
+        assert all(spec.split("=", 1)[1] in outs for spec in _opt(c, "--runs"))
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
     assert len(compare) == 3 * 4 + 1                        # 3 per model (4 models) + within_bnci
     for c in compare:                                       # compare reads only runs of the matrix

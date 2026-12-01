@@ -12,6 +12,7 @@
 #   pooled   all datasets pooled, folds stratified by dataset, with and without a per-subject trial cap
 #   eog      EOG-only classifier on its own (scripts/run_eog_control.py)
 #   compare  paired tests and tables over the runs above (scripts/compare_unified.py)
+#   typing   ITR and typing speed with the BrainBoard speller per model (scripts/typing_cost.py)
 # Options (env): ROOT=results/paper  SEEDS="0 1 2 3 4"  EPOCHS=50  DEVICE=cuda|mps|cpu  DRY_RUN=1
 #                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)  PIPES22="csp_lda_k4 ts_lr eegnet shallow"
 # Output: $ROOT/<run>/ (per_subject, per_trial, summary, run_meta, run.log), $ROOT/logs/<step>.log,
@@ -20,7 +21,7 @@
 # are loaded from $ROOT/<run>/parts. Epoch caches live in cache/unified (keyed by preprocessing code).
 cd "$(dirname "$0")/.."
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within cross pooled eog compare}"
+PHASES="${PHASES:-session within cross pooled eog compare typing}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PIPES="${PIPES:-csp_lda_k2 ts_lr eegnet shallow}"
@@ -119,6 +120,14 @@ for phase in $PHASES; do
       run compare_within_bnci python scripts/compare_unified.py \
         --runs "hp=$ROOT/within_bipolar3_highpass_bnci" "reg=$ROOT/within_bipolar3_regression_eog_bnci" \
         --out "$ROOT/compare_within_bnci" ;;
+    typing)
+      # offline accuracy -> ITR and typing speed with the BrainBoard speller, per model
+      for p in $PIPES; do
+        run "typing_$p" python scripts/typing_cost.py \
+          --runs "none=$ROOT/session_bipolar3_no_eog" "reg=$ROOT/session_bipolar3_regression_eog" \
+                 "wbnone=$ROOT/session_bipolar3_wb_no_eog" "wbreg=$ROOT/session_bipolar3_wb_regression_eog" \
+          --pipelines "$p" --out "$ROOT/typing_$p"
+      done ;;
     *) echo "unknown phase: $phase" >&2 ;;
   esac
 done

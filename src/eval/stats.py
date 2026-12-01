@@ -103,6 +103,21 @@ def friedman(wide) -> dict:
             "p": float(res.pvalue)}
 
 
+def wolpaw_itr(acc, n_classes: int = 2) -> np.ndarray:
+    """
+    Bits per selection (Wolpaw et al. 2002, Clin Neurophysiol 113:767-791,
+    doi:10.1016/S1388-2457(02)00057-3): log2 N + P log2 P + (1 - P) log2((1 - P) / (N - 1)).
+    Assumes equiprobable classes and errors spread evenly over the wrong classes. Accuracies at or
+    below chance give 0 (the formula is not meaningful there).
+    """
+    p = np.clip(np.asarray(acc, float), 0.0, 1.0)
+    n = float(n_classes)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        bits = (np.log2(n) + np.where(p > 0, p * np.log2(p), 0.0)
+                + np.where(p < 1, (1 - p) * np.log2((1 - p) / (n - 1)), 0.0))
+    return np.where(p > 1.0 / n, bits, 0.0)
+
+
 def holm(pvals: dict[str, float]) -> dict[str, float]:
     """Holm-Bonferroni adjusted p-values."""
     items = sorted(pvals.items(), key=lambda kv: kv[1])
