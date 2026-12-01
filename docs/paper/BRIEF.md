@@ -37,25 +37,25 @@ Potem pokaż mi syntezę i plan w kilku punktach i dopiero po mojej zgodzie prze
 
 ### Potwierdzone w kodzie
 
-1. `eog: highpass` jest praktycznie tym samym co `eog: none`: po filtrze 7-30 Hz różnica względna na sygnale syntetycznym to 0,24%. Ablacja "highpass vs none" nic nie mierzy. Potrzebna decyzja metodologiczna (np. ablacja w paśmie niskim lub szerokim, usunięcie wariantu, opis w Methods).
+1. `eog: highpass` jest praktycznie tym samym co `eog: none` przy paśmie 7-30 Hz: różnica względna X na prawdziwych danych (2a i 2b, osoba 1) to 0,069%, na syntetycznych 0,03-0,45%. Przy paśmie 0,5-30 Hz różnica to 6-62%, więc metoda działa tylko przy niskim paśmie. Ablacja "highpass vs none" w 7-30 Hz nic nie mierzy, a dotyczy configu `bipolar3_highpass` opisanego jako uczciwe porównanie zbiorów. Potrzebna decyzja metodologiczna (np. ablacja w paśmie niskim lub szerokim, usunięcie wariantu, opis w Methods).
 2. `src/eval/nlnso.py`: w trybie within `scripts/run_unified.py` zapisuje `subject` jako kody z `pd.factorize`, a `run_nlnso` robi `int(s)`. `per_subject.csv` traci `subject_uid`, więc parowanie między runami opiera się na kolejności. Zapisuj `subject_uid` (bez psucia starych skryptów).
 3. `configs/unified/common22_regression.yaml` nie przejdzie dla physionet + 2a w jednym wywołaniu: `run_unified.py` stosuje jeden `ds_cfg` do wszystkich zbiorów, a `regression_eog` rzuca błąd bez kanałów EOG. Potrzebne nadpisania per dataset w configu (rozgałęzienie w configu, nie w kodzie za adapterem).
 4. `run_unified.py` zapisuje CSV dopiero na końcu, więc przerwany run (EEGNet na PhysioNet) traci wszystko. Użyj `src/eval/resume.py` (checkpoint per pipeline x dataset, lepiej też per fold i seed).
 5. Reprodukowalność: `run_meta.json` bez commitu git i wersji pakietów; klucz cache epok nie zależy od wersji kodu preprocessingu.
 6. Brak testów parowanych między metodami dla wyników unified: `paired_wilcoxon`, `holm`, `significant` istnieją w `src/eval/stats.py`, ale nie ma skryptu, który bierze wiele `results/unified/*`, robi jedną tabelę zbiorczą, testy, próg binomialny per osoba i wykres per osoba.
-7. `aggregate_trials` uśrednia `n_correct` po seedach (wartość ułamkowa), a `significant()` używa `binom.sf(n_correct - 1, ...)`: ustal i przetestuj regułę dla wielu seedów.
-8. `scripts/run_unified.py --mode cross/pooled` skleja zbiory ręcznie i omija kontrolę kanałów z `pool_datasets`; `info` bierze z pierwszego zbioru. Przy pooled foldy nie są stratyfikowane po zbiorze, a liczba prób na osobę różni się o rząd wielkości.
+7. (niski priorytet) `aggregate_trials` uśrednia `n_correct` po seedach (wartość ułamkowa). `make_report.py` zaokrągla przed `significant()`, więc różnica jest tylko na granicy (np. 33,6/45: p 0,0004 zamiast 0,0012). Wystarczy jawna reguła w nowym skrypcie statystyk i test.
+8. Pooled: foldy nie są stratyfikowane po zbiorze (0-4 osoby z 2a w foldzie), a 2b to 18 z 123 osób, ale 40-49% prób treningowych (720 prób na osobę wobec 45 w PhysioNet). Potrzebne stratyfikowane foldy i opcja ważenia prób lub osób. Poboczne, kosmetyczne: `run_unified.py` skleja zbiory ręcznie zamiast przez `pool_datasets` i bierze `info` z pierwszego zbioru (montaż jest wspólny, więc kanały się zgadzają).
 9. Dla 9 osób `n_outer=5, val_frac=0.15` daje 1 osobę walidacyjną do wyboru checkpointu. Dodaj opcję LOSO i minimalną liczbę osób walidacyjnych.
-10. Brak ewaluacji within-subject (np. 2a sesja T -> E, 2b 1-3 -> 4-5). Bez niej nie wolno porównywać z leaderboardem MOABB ani konkursem, bo to inny protokół niż cross-subject.
+10. Ewaluacja within-subject (2a sesja T -> E, 2b 1-3 -> 4-5) została policzona: CSP+LDA 76,5% (2a, common22, regression_eog) i 78,5% (2b, bipolar3), `docs/datasets.md:63`. Skrypt leży jednak poza repo (scratchpad starej sesji), a `run_unified` ma tylko tryby cross-subject. Dodaj tryb within-subject (cross-session) do repo z testem, żeby te liczby były odtwarzalne. Tylko w tym protokole wolno porównywać się z konkursem i benchmarkami within-session.
 11. Brak wariantu 4-klasowego dla 2a (`CLASS_NAMES`, `_EVENT_ID` i `p_last` zakładają 2 klasy).
 12. `_device()` w `src/eval/pipelines.py` nie obsługuje MPS; brak ustawień determinizmu.
 
 ### Hipotezy do sprawdzenia
 
-- `EOGRegression` jest dopasowywana na sygnale niefiltrowanym górnoprzepustowo (`src/datasets/eog.py`), tak samo proxy. MNE demeanuje tylko po całym nagraniu, więc dryfy mogą dominować współczynniki. Sprawdź dokumentację MNE i test syntetyczny z dryfem.
-- Normalizacja per (osoba, sesja) i regresja EOG korzystają z całej sesji osoby testowej: bez etykiet, ale transduktywnie. Trzeba to opisać i najlepiej dodać wariant kauzalny/kalibracyjny.
+- (słaba) `EOGRegression` jest dopasowywana bez filtru górnoprzepustowego (`src/datasets/eog.py`). Dla 2a/2b ryzyko małe: sprzętowy filtr 0,5 Hz, a na danych nieużytych do dopasowania korelacja EEG-EOG spadła 0,38 -> 0,15 (2a) i 0,43 -> 0,11 (2b), `docs/datasets.md`. Bardziej dotyczy proxy na PhysioNet.
+- Normalizacja per (osoba, sesja) i regresja EOG korzystają z całej sesji osoby testowej: bez etykiet, ale transduktywnie. To świadoma decyzja z `PROMPT_unify_datasets.md`; opisz ją w Methods, ewentualnie dodaj wariant kauzalny/kalibracyjny jako ablację.
 - Ablacja alignmentu: `euclidean_alignment` jest w `NORMALIZATIONS`, brakuje configów unified.
-- Kontrola przecieku okulograficznego (klasyfikator tylko na EOG, 2a/2b) i CSP+LDA within-subject: niezrobione z poprzedniego zadania. Przygotuj kod i testy, bez uruchamiania na danych.
+- Kontrola przecieku okulograficznego (klasyfikator tylko na EOG) jest policzona: 2a 58,8% (49-79%), 2b 54,5% (46-81%), `docs/datasets.md:64`. Skrypt, tak jak w punkcie 10, jest poza repo: przenieś go do repo (pipeline `eog_only` lub skrypt) z testem na danych syntetycznych, bez uruchamiania na prawdziwych.
 
 ### Dokumenty
 
