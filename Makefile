@@ -5,7 +5,7 @@ DATA_DIR ?=
 CONFIG ?= configs/benchmark.yaml
 CFG_DATA = $(if $(DATA_DIR),--data-dir $(DATA_DIR),)
 
-.PHONY: all reproduce benchmark simulate report test env paper-env paper-fetch paper-check paper-smoke paper paper-dry
+.PHONY: all reproduce benchmark simulate report test env paper-env paper-fetch paper-check paper-smoke paper paper-dry paper-report
 all:  # every experiment from scratch + figures + results/final/REPORT.md (GPU, hours); PHASES="..." selects phases
 	bash scripts/run_all.sh
 
@@ -49,3 +49,6 @@ paper:  # the full matrix (GPU, long): results/paper; resumable, run in tmux or 
 
 paper-dry:  # print every command of the full matrix
 	DRY_RUN=1 $(PAPER_ENV) bash scripts/run_paper_night.sh
+
+paper-report:  # status report PDF from existing results (no training); REPORT_PY needs reportlab
+	PY=$(PY) bash scripts/report/make_report.sh
