@@ -70,6 +70,56 @@ def cached_load(name: str, ds_cfg: dict, cache_dir: Path, refresh: bool = False)
     return data
 
 
+def eog_control_step(datasets, cfgs: dict, session_split: dict, out: Path) -> pd.DataFrame | None:
+    """
+    Can the class be predicted from the EOG channels ALONE? Within subject, train -> test sessions,
+    on the adapters' raw records (``load_dataset`` has already dropped EOG). Datasets without EOG
+    channels or without a session split are skipped. Writes OUT/eog_control/*.csv; a group result
+    above chance is logged as a warning, since the EEG classifier could then use ocular residue.
+    """
+    from src.datasets.adapters import get_adapter
+    from src.datasets.pipeline import _config
+    from src.eval.eog_control import eog_control_verdict, has_eog, run_eog_control
+
+    pers, trials, rows = [], [], []
+    for n in datasets:
+        if n not in session_split:
+            log.info("EOG control: %s has no session split, skipped", n)
+            continue
+        cfg = _config(cfgs[n])
+        records = get_adapter(n)(cfg)
+        if cfg.subjects is not None:
+            records = [r for r in records if r.subject in set(cfg.subjects)]
+        if not has_eog(records):
+            log.info("EOG control: %s has no EOG channels, skipped", n)
+            continue
+        train_s, test_s = session_split[n]
+        per, tr = run_eog_control(records, train_s, test_s, tmin=cfg.tmin, tmax=cfg.tmax)
+        per["dataset"] = tr["dataset"] = n
+        per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
+        v = eog_control_verdict(per)
+        rows.append(dict(dataset=n, **v))
+        msg = ("EOG control [%s]: EOG alone gives %.1f%% (range %.1f-%.1f%%), group p=%.3g, "
+               "%d/%d subjects significant")
+        args = (n, 100 * v["mean_acc"], 100 * v["min_acc"], 100 * v["max_acc"], v["p_group"],
+                v["n_subjects_significant"], v["n_subjects"])
+        if v["leak"]:
+            log.warning(msg + " -> the class is predictable from eye signals; report it and check "
+                        "that EEG results are not driven by ocular residue", *args)
+        else:
+            log.info(msg, *args)
+        pers.append(per), trials.append(tr)
+    if not rows:
+        return None
+    d = out / "eog_control"
+    d.mkdir(parents=True, exist_ok=True)
+    pd.concat(pers, ignore_index=True).to_csv(d / "per_subject.csv", index=False)
+    pd.concat(trials, ignore_index=True).to_csv(d / "per_trial.csv", index=False)
+    verdict = pd.DataFrame(rows)
+    verdict.to_csv(d / "verdict.csv", index=False)
+    return verdict
+
+
 def summarize(per: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     rows = []
     for key, g in per.groupby(by):
@@ -98,6 +148,9 @@ def main(argv=None):
     ap.add_argument("--device", default=None, help="torch device (cuda, mps, cpu); default: cuda/cpu")
     ap.add_argument("--resume", action="store_true",
                     help="reuse (pipeline, dataset) parts saved in OUT/parts by an earlier run")
+    ap.add_argument("--eog-control", action="store_true",
+                    help="also check whether EOG alone predicts the class (datasets with EOG and "
+                         "a session split); results in OUT/eog_control")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0])
     ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--log-every", type=int, default=5, help="log EEGNet-style training progress every N epochs (0 = off)")
@@ -143,13 +196,21 @@ def main(argv=None):
     for n, d in data.items():
         log.info("origin [%s]: %s%s", n, (d.info["origins"] or ["-"])[0],
                  f" (+{len(d.info['origins']) - 1} more)" if len(d.info["origins"]) > 1 else "")
+    eog_verdict = None
+    if a.eog_control:
+        banner("EOG CONTROL (classifier on EOG channels only, within subject, train -> test "
+               "sessions)")
+        eog_verdict = eog_control_step(a.datasets, cfgs, session_split, out)
+        if eog_verdict is not None:
+            table(eog_verdict.round(3), "EOG-only control")
     reg = make_registry(epochs=a.epochs, log_every=a.log_every, device=a.device)
     banner("3/3 EVALUATION (subject-wise folds; test subjects never seen in training or model "
            "selection)" if a.mode != "session" else
            "3/3 EVALUATION (within subject: train sessions -> test sessions, test session never in "
            "fit)")
     log_ = log.info
-    hashed_args = {k: v for k, v in vars(a).items() if k not in ("out", "resume", "refresh")}
+    not_hashed = ("out", "resume", "refresh", "eog_control")
+    hashed_args = {k: v for k, v in vars(a).items() if k not in not_hashed}
     run_hash = cfg_hash(dict(args=hashed_args,
                              cfgs=cfgs, overrides=overrides, session_split=session_split,
                              code=code_hash(("src",))))
@@ -223,6 +284,7 @@ def main(argv=None):
     meta = dict(args=vars(a), dataset_cfg=ds_cfg, data_source=actual, dataset_overrides=overrides,
                 dataset_cfgs=cfgs, session_split=session_split if a.mode == "session" else None,
                 protocol=a.mode, run_hash=run_hash, provenance=provenance(),
+                eog_control=None if eog_verdict is None else eog_verdict.to_dict("records"),
                 info={n: d.info for n, d in data.items()})
     (out / "run_meta.json").write_text(json.dumps(meta, indent=2, default=str))
     what = ("accuracy on unseen sessions of the same subject" if a.mode == "session"

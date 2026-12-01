@@ -75,6 +75,30 @@ make all                             # everything from scratch (GPU, several hou
 
 `scripts/run_all.sh` runs every experiment (phases: `mi mm legacy main replication tuned`), saves training curves, logs, environment and figures, and writes `results/final/REPORT.md`. Select phases with `PHASES="replication"`, point to local EDF files with `DATA_DIR=/path`. Finished models are reused, so an interrupted run can simply be restarted. Without `DATA_DIR`, data is downloaded with kagglehub.
 
+### Paper experiments: PhysioNet + BCI Competition IV 2a / 2b
+
+All three datasets go through one loader (`src/datasets`, details in [`docs/datasets.md`](docs/datasets.md)) and `scripts/run_unified.py`. BNCI files (2a, 2b) are read from `MNE_DATA` (licence CC BY-ND 4.0: never commit them), PhysioNet EDF files from `DATA_DIR`. The whole matrix, seeds 0-4, one command:
+
+```bash
+MNE_DATA=/path/to/bnci DATA_DIR=/path/to/eegmmidb nohup bash scripts/run_paper_night.sh > paper_night.log 2>&1 &
+DRY_RUN=1 bash scripts/run_paper_night.sh          # print the commands only
+PHASES="session eog compare" SEEDS=0 DEVICE=mps bash scripts/run_paper_night.sh   # a subset
+```
+
+Everything lands in `results/paper/` (one directory per run, `logs/`, `status.tsv`, `env/`). Every run uses `--resume`, so after a crash the same command continues from the last finished (pipeline, dataset). Each run directory holds `per_subject.csv` (with `subject_uid`), `per_trial.csv`, `summary.csv`, `run.log` and `run_meta.json` (git commit, package versions, preprocessing code hash, all settings).
+
+| paper table | protocol | command (one row of the night script) |
+|---|---|---|
+| EOG handling ablation, within subject | train session T -> E (2a), 1-3 -> 4-5 (2b) | `run_unified.py --mode session --config configs/unified/bipolar3_{regression_eog,no_eog,highpass}.yaml --datasets bci_iv_2a bci_iv_2b` |
+| 22 channels, 2a | same | `run_unified.py --mode session --config configs/unified/common22_regression.yaml --datasets bci_iv_2a --pipelines csp_lda_k4 ts_lr eegnet shallow` |
+| ocular leakage control | EOG channels only, same split | `run_unified.py ... --eog-control` (inside any session run) or `run_eog_control.py --out results/paper/eog_control` |
+| cross-subject inside a dataset | N-LNSO (PhysioNet 5 folds), LOSO for 2a / 2b | `run_unified.py --mode within --n-outer 0 --min-val-subjects 2 --datasets bci_iv_2a bci_iv_2b` |
+| cross-dataset transfer | train PhysioNet, test all 2a / 2b subjects | `run_unified.py --mode cross --train-dataset physionet --test-dataset bci_iv_2a --datasets physionet bci_iv_2a` |
+| pooled datasets | N-LNSO, folds stratified by dataset, optional 45 training trials per subject | `run_unified.py --mode pooled --stratify [--train-trials-per-subject 45]` |
+| statistics | paired by `subject_uid` | `compare_unified.py --runs reg=... none=... hp=... --reference reg:csp_lda_k2 --out ...` |
+
+Only `--mode session` numbers may be compared with the competition or with within-session benchmarks; the other modes test unseen subjects. `compare_unified.py` writes `report.md`, CSVs and a per-subject figure: per-subject exact binomial test against chance, group Wilcoxon against chance, Friedman over conditions, paired Wilcoxon with Holm correction and the rank-biserial effect size, bootstrap CIs over subjects. Seeds are averaged per subject before any test; the subject is the independent unit.
+
 ## The 4-way pipeline (`train.py`)
 
 The first version of the project, designed before the study above, and methodologically sound: subjects are split **before any preprocessing** into TRAIN 60% / VAL 20% / DEV 10% / HOLDOUT 10%. VAL selects the checkpoint (early stopping), DEV compares models and preprocessing, grid searches use GroupKFold on TRAIN+VAL subjects only, and the HOLDOUT is evaluated once at the end. There is no leakage between subjects. Its holdout result (84.3%, mean of 5 seeds) is the number that started the study, and it reproduced (83.5%) under the N-LNSO protocol. It was the right design for the question as it was then posed; what the study found is a property of the data (eye and gaze signal), not a flaw of the pipeline.
@@ -151,7 +175,8 @@ src/data/         loading, preprocessing, per-subject normalization
 src/models/       EEGNet, ShallowConvNet, EEGNet-Transformer
 src/replication/  replication of the CNN-GRU 5-class setup
 src/ba/           BrainAccess module (not validated on real data yet)
-scripts/          run_all.sh, benchmarks, figures, reports
+src/datasets/     one loader for PhysioNet and BCI IV 2a / 2b (docs/datasets.md)
+scripts/          run_all.sh, run_paper_night.sh, benchmarks, figures, reports
 configs/          one YAML per experiment
 tests/            102 tests, incl. end-to-end on synthetic EDF files
 docs/             lab notebook, research plan, protocol, related work

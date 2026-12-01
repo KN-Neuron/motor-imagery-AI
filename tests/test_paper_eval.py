@@ -403,6 +403,23 @@ def test_run_unified_pooled_stratified_with_cap(tmp_path):
     assert "(" in (out / "run.log").read_text()
 
 
+def test_run_unified_eog_control_flag(tmp_path):
+    _register_sessions(n_trials=16)
+    out = tmp_path / "e"
+    _script("run_unified").main(
+        ["--config", "configs/unified/bipolar3_highpass.yaml", "--mode", "session", "--eog-control",
+         "--datasets", "bci_iv_2b", "physionet", "--pipelines", "csp_lda_k2",
+         "--cache-dir", str(tmp_path / "cache"), "--out", str(out)])
+    verdict = pd.read_csv(out / "eog_control" / "verdict.csv")
+    assert list(verdict.dataset) == ["bci_iv_2b"]  # physionet: no EOG / one session, skipped
+    assert {"mean_acc", "p_group", "n_subjects_significant", "leak"} <= set(verdict.columns)
+    per = pd.read_csv(out / "eog_control" / "per_subject.csv")
+    assert per.subject_uid.str.startswith("bci_iv_2b:").all() and len(per) == 3
+    meta = json.loads((out / "run_meta.json").read_text())
+    assert meta["eog_control"][0]["dataset"] == "bci_iv_2b"
+    assert "EOG control [bci_iv_2b]" in (out / "run.log").read_text()
+
+
 def test_dataset_overrides_apply_per_dataset():
     mod = _script("run_unified")
     base = {"eog": "regression_eog", "montage": "common22"}

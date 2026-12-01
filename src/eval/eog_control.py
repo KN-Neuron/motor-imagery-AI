@@ -85,3 +85,20 @@ def run_eog_control(
     if not rows:
         raise ValueError("no subject has both train and test sessions with EOG")
     return aggregate_trials(rows)
+
+
+def has_eog(records: list[RawRecord]) -> bool:
+    return bool(records) and all("eog" in r.raw.get_channel_types() for r in records)
+
+
+def eog_control_verdict(per: pd.DataFrame, alpha: float = 0.05, chance: float = 0.5) -> dict:
+    """Group test (one-sided Wilcoxon vs chance) and the share of subjects significant on their own
+    (exact binomial). ``leak`` is True when the group is above chance at ``alpha``."""
+    from src.eval.stats import above_chance, n_correct_for_test, significant
+
+    grp = above_chance(per.acc.values, chance)
+    sig = significant(n_correct_for_test(per.n_correct), per.n_trials.astype(int), alpha, chance)
+    return {"mean_acc": float(per.acc.mean()), "min_acc": float(per.acc.min()),
+            "max_acc": float(per.acc.max()), "p_group": grp["p"],
+            "n_subjects_significant": int(sig.sum()), "n_subjects": len(per),
+            "leak": bool(grp["p"] < alpha)}
