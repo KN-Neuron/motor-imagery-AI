@@ -77,13 +77,16 @@ make all                             # everything from scratch (GPU, several hou
 
 ### Paper experiments: PhysioNet + BCI Competition IV 2a / 2b
 
-All three datasets go through one loader (`src/datasets`, details in [`docs/datasets.md`](docs/datasets.md)) and `scripts/run_unified.py`. BNCI files (2a, 2b) are read from `MNE_DATA` (licence CC BY-ND 4.0: never commit them), PhysioNet EDF files from `DATA_DIR`. The whole matrix, seeds 0-4, one command:
+All three datasets go through one loader (`src/datasets`, details in [`docs/datasets.md`](docs/datasets.md)) and `scripts/run_unified.py`. BNCI files (2a, 2b) are read from `MNE_DATA` (licence CC BY-ND 4.0: never commit them), PhysioNet EDF files from `DATA_DIR`. On a new machine, in this order (both directories outside the repository):
 
 ```bash
-MNE_DATA=/path/to/bnci DATA_DIR=/path/to/eegmmidb nohup bash scripts/run_paper_night.sh > paper_night.log 2>&1 &
-DRY_RUN=1 bash scripts/run_paper_night.sh          # print the commands only
-PHASES="session eog compare" SEEDS=0 DEVICE=mps bash scripts/run_paper_night.sh   # a subset
+make paper-env                                                   # exact versions (requirements-paper.txt)
+make paper-fetch MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb      # BNCI 2a/2b + PhysioNet runs 4/6/8/10/12/14, then check
+make paper-smoke MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb      # tests + whole matrix on 7 subjects, 1 seed, 1 epoch; prints timings
+make paper MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb            # full matrix, seeds 0-4 (run in tmux or with nohup)
 ```
+
+`make paper-check` only checks versions and files (no network); the night script runs the same check before starting and stops if anything is missing (`SKIP_PREFLIGHT=1` to override). `make paper-dry` prints every command. A subset: `PHASES="session eog compare" SEEDS=0 DEVICE=mps bash scripts/run_paper_night.sh`. On GPU, install the CUDA build of the pinned torch version before `make paper-env`.
 
 Everything lands in `results/paper/` (one directory per run, `logs/`, `status.tsv`, `env/`). Every run uses `--resume`, so after a crash the same command continues from the last finished (pipeline, dataset). Each run directory holds `per_subject.csv` (with `subject_uid`), `per_trial.csv`, `summary.csv`, `run.log` and `run_meta.json` (git commit, package versions, preprocessing code hash, all settings).
 

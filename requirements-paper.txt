@@ -1,0 +1,24 @@
+# Exact versions of the environment the paper pipeline was tested with (Python 3.13.0, 2026-12-01).
+# Install on a new machine:  pip install -r requirements-paper.txt
+# GPU: install the CUDA build of the same torch version first (see pytorch.org), then this file.
+# scripts/fetch_data.py --check fails on a different mne (src/datasets/eog.py uses a private MNE
+# helper) and warns on any other mismatch. requirements.txt keeps the looser ranges of the old code.
+numpy==2.5.3
+scipy==1.18.1
+pandas==3.0.6
+scikit-learn==1.9.1
+mne==1.13.2
+moabb==1.7.2
+pyriemann==0.12
+braindecode==1.8.1
+torch==2.14.1
+matplotlib==3.11.2
+seaborn==0.13.2
+pyyaml==6.0.3
+tabulate==0.10.0
+edfio==0.4.18
+mne-bids==0.20.0
+rich==15.0.0
+tqdm==4.70.1
+pytest==9.1.1
+ruff==0.17.6

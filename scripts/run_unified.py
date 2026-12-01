@@ -154,6 +154,9 @@ def main(argv=None):
                     help="also check whether EOG alone predicts the class (datasets with EOG and "
                          "a session split); results in OUT/eog_control")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0])
+    ap.add_argument("--subjects", type=int, nargs="+", default=None,
+                    help="original subject numbers to load in every dataset (smoke runs); "
+                         "default: all")
     ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--log-every", type=int, default=5, help="log EEGNet-style training progress every N epochs (0 = off)")
     ap.add_argument("--cache-dir", default="cache/unified")
@@ -165,6 +168,8 @@ def main(argv=None):
         full_cfg = yaml.safe_load(fh)
     ds_cfg = dict(full_cfg["dataset"], data_dir=a.data_dir)
     ds_cfg.update({k: v for k, v in (("montage", a.montage), ("eog", a.eog)) if v})
+    if a.subjects:
+        ds_cfg["subjects"] = list(a.subjects)
     overrides = full_cfg.get("dataset_overrides") or {}
     session_split = parse_session_split((full_cfg.get("evaluation") or {}).get("session_split"))
     out = Path(a.out)

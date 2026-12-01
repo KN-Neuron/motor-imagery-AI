@@ -16,12 +16,25 @@
 #            binary vs full on 2a through ITR and kappa
 #   typing   ITR and typing speed with the BrainBoard speller per model (scripts/typing_cost.py)
 # Options (env): ROOT=results/paper  SEEDS="0 1 2 3 4"  EPOCHS=50  DEVICE=cuda|mps|cpu  DRY_RUN=1
-#                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)  PIPES22="csp_lda_k4 ts_lr eegnet shallow"  PIPES4="csp_lda ts_lr eegnet shallow" (full classification)
+#                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)
+#                PIPES22="csp_lda_k4 ts_lr eegnet shallow"  PIPES4="csp_lda ts_lr eegnet shallow" (4 classes)
+#                SMOKE=1: the whole matrix on subjects 1-7 of every dataset, seed 0, 1 epoch, into
+#                results/paper_smoke; run it first on a new machine (minutes), then read the timings.
+#                SKIP_PREFLIGHT=1: do not check versions and data before starting.
 # Output: $ROOT/<run>/ (per_subject, per_trial, summary, run_meta, run.log), $ROOT/logs/<step>.log,
 #         $ROOT/status.tsv (step, start, end, exit code), $ROOT/env/ (git, pip freeze), $ROOT/compare_*/
 # Interrupted? Run the same command again: every run uses --resume, finished (pipeline, dataset) parts
 # are loaded from $ROOT/<run>/parts. Epoch caches live in cache/unified (keyed by preprocessing code).
 cd "$(dirname "$0")/.."
+SUBJ=""
+EOG_SUBJ=""
+if [ -n "$SMOKE" ]; then
+  ROOT="${ROOT:-results/paper_smoke}"
+  SEEDS="${SEEDS:-0}"
+  EPOCHS="${EPOCHS:-1}"
+  SUBJ="--subjects 1 2 3 4 5 6 7"
+  EOG_SUBJ="--subjects 1 2 3"
+fi
 ROOT="${ROOT:-results/paper}"
 PHASES="${PHASES:-session within cross pooled eog compare multiclass typing}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
@@ -48,13 +61,17 @@ unified() {  # unified <run-name> <config-name> <run_unified args...>
   local name=$1 cfg=$2; shift 2
   # shellcheck disable=SC2086
   run "$name" python scripts/run_unified.py --config "configs/unified/$cfg.yaml" --seeds $SEEDS \
-    --epochs "$EPOCHS" --resume --out "$ROOT/$name" $DD $DEV "$@"
+    --epochs "$EPOCHS" --resume --out "$ROOT/$name" $DD $DEV $SUBJ "$@"
 }
 
 if [ -z "$DRY_RUN" ]; then
   mkdir -p "$ROOT/logs" "$ROOT/env"
   [ -f .venv/bin/activate ] && source .venv/bin/activate
   [ -n "$MNE_DATA" ] || echo "##### WARNING: MNE_DATA is not set, BNCI files go to the MOABB default location"
+  if [ -z "$SKIP_PREFLIGHT" ]; then   # wrong package versions or missing data: stop now, not at 3 a.m.
+    # shellcheck disable=SC2086
+    python scripts/fetch_data.py --check $DD || { echo "##### PREFLIGHT FAILED (see above)"; exit 1; }
+  fi
   { git rev-parse HEAD; git status --porcelain; } > "$ROOT/env/git.txt"
   python -m pip freeze --all > "$ROOT/env/pip_freeze.txt" 2>&1
   python -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), \
@@ -101,7 +118,8 @@ for phase in $PHASES; do
       unified pooled_stratified_cap45 bipolar3_highpass --mode pooled --stratify --datasets physionet $BNCI \
         --pipelines $PIPES --min-val-subjects 5 --train-trials-per-subject 45 ;;
     eog)
-      run eog_control python scripts/run_eog_control.py --out "$ROOT/eog_control" ;;
+      # shellcheck disable=SC2086
+      run eog_control python scripts/run_eog_control.py --out "$ROOT/eog_control" $EOG_SUBJ ;;
     compare)
       # one comparison per model: EOG variants (7-30 Hz and wideband) against "none" in the same band
       for p in $PIPES; do
@@ -154,3 +172,16 @@ for phase in $PHASES; do
   esac
 done
 echo "##### ALL DONE $(date '+%F %T')"
+if [ -z "$DRY_RUN" ] && [ -f "$ROOT/status.tsv" ]; then
+  python - "$ROOT/status.tsv" "${SMOKE:+smoke}" <<'PY'
+import sys
+import pandas as pd
+s = pd.read_csv(sys.argv[1], sep="\t", names=["step", "start", "end", "rc"])
+s["minutes"] = (pd.to_datetime(s.end) - pd.to_datetime(s.start)).dt.total_seconds() / 60
+print(s[["step", "minutes", "rc"]].round(1).to_string(index=False))
+print(f"total {s.minutes.sum():.0f} min, failed steps: {list(s.step[s.rc != 0]) or 'none'}")
+if len(sys.argv) > 2 and sys.argv[2] == "smoke":
+    print("smoke = 7 subjects, 1 seed, 1 epoch; the full run has all subjects (PhysioNet ~106),"
+          " 5 seeds and 50 epochs: deep models scale roughly with subjects x seeds x epochs")
+PY
+fi
