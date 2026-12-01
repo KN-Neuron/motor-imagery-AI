@@ -51,6 +51,7 @@ def run_cross_session(
     seeds=(0,),
     val_frac: float = 0.2,
     log: Callable[[str], None] | None = None,
+    store=None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Per subject: fit on ``train_sessions``, predict ``test_sessions`` once. Pipelines that select a
@@ -80,6 +81,11 @@ def run_cross_session(
             continue
         idx_tr = np.flatnonzero(m_tr)
         for seed in seeds:
+            key = f"{u}_seed{seed}"
+            cached = store.get(key) if store is not None else None
+            if cached is not None:   # finished earlier (store: src.eval.resume.FoldStore)
+                rows.extend(cached)
+                continue
             pipe = make_pipeline(seed)
             if getattr(pipe, "uses_val", True):
                 hold = stratified_holdout(data.y[idx_tr], val_frac, seed)
@@ -93,8 +99,11 @@ def run_cross_session(
                     f"[{name}] {u} seed {seed}: fit {len(fit_idx)}, val {len(val_idx)}, "
                     f"test {int(m_te.sum())} trials"
                 )
-            for yt, p, pr in zip(data.y[m_te], proba.argmax(1), proba[:, -1]):
-                rows.append((name, u, 0, seed, int(yt), int(p), float(pr)))
+            unit = [(name, u, 0, seed, int(yt), int(p), float(pr))
+                    for yt, p, pr in zip(data.y[m_te], proba.argmax(1), proba[:, -1])]
+            rows.extend(unit)
+            if store is not None:
+                store.put(key, unit)
     if not rows:
         raise ValueError(f"[{name}] no subject has both train and test sessions")
     return aggregate_trials(rows)

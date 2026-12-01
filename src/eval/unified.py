@@ -125,19 +125,27 @@ def cap_trials_per_subject(uid: np.ndarray, y: np.ndarray, mask: np.ndarray, n_m
 
 def run_unified(data: UnifiedData, mode: str, make_pipeline: Callable[[int], object], name: str, *,
                 seeds=(0,), log: Callable[[str], None] | None = None,
-                max_train_trials_per_subject: int | None = None,
+                max_train_trials_per_subject: int | None = None, store=None,
                 **split_kw) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Train/evaluate over ``unified_splits``. Pipelines have ``fit(X_tr, y_tr, X_val, y_val)`` and
     ``predict_proba(X)``. Only training and validation uids enter ``fit``; test uids are used once
     for prediction. Returns (per_subject_df, per_trial_df) with ``subject`` = subject_uid.
     ``max_train_trials_per_subject`` caps training (not validation, not test) trials per subject.
+    ``store``: optional FoldStore with finished (fold, seed) units (see ``run_nlnso``).
     """
     uid = data.meta["subject_uid"].to_numpy()
     rows = []
     for fold, tr, va, te in unified_splits(data.meta, mode, **split_kw):
         m_tr, m_va, m_te = (np.isin(uid, g) for g in (tr, va, te))
         for seed in seeds:
+            key = f"fold{fold}_seed{seed}"
+            cached = store.get(key) if store is not None else None
+            if cached is not None:
+                rows.extend(cached)
+                if log:
+                    log(f"[{name}] {mode} fold {fold} seed {seed}: loaded from checkpoint")
+                continue
             m_fit = cap_trials_per_subject(uid, data.y, m_tr, max_train_trials_per_subject, seed)
             pipe = make_pipeline(seed)
             pipe.fit(data.X[m_fit], data.y[m_fit], data.X[m_va], data.y[m_va])
@@ -146,6 +154,9 @@ def run_unified(data: UnifiedData, mode: str, make_pipeline: Callable[[int], obj
                 log(f"[{name}] {mode} fold {fold} seed {seed}: "
                     f"train {len(tr)} ({int(m_fit.sum())} trials), "
                     f"val {len(va)}, test {len(te)} subjects")
-            for u, yt, p, pr in zip(uid[m_te], data.y[m_te], proba.argmax(1), proba[:, -1]):
-                rows.append((name, u, fold, seed, int(yt), int(p), float(pr)))
+            unit = [(name, u, fold, seed, int(yt), int(p), float(pr))
+                    for u, yt, p, pr in zip(uid[m_te], data.y[m_te], proba.argmax(1), proba[:, -1])]
+            rows.extend(unit)
+            if store is not None:
+                store.put(key, unit)
     return aggregate_trials(rows)

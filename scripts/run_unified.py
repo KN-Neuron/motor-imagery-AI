@@ -37,7 +37,7 @@ from src.datasets.pipeline import class_counts  # noqa: E402
 from src.eval.nlnso import run_nlnso  # noqa: E402
 from src.eval.pipelines import make_registry  # noqa: E402
 from src.eval.provenance import code_hash, provenance  # noqa: E402
-from src.eval.resume import cfg_hash, run_or_load  # noqa: E402
+from src.eval.resume import cfg_hash, fold_store, run_or_load  # noqa: E402
 from src.eval.sessions import parse_session_split, run_cross_session  # noqa: E402
 from src.eval.stats import bootstrap_ci  # noqa: E402
 from src.eval.unified import run_unified  # noqa: E402
@@ -67,7 +67,10 @@ def cached_load(name: str, ds_cfg: dict, cache_dir: Path, refresh: bool = False)
     data = load_dataset(name, DatasetConfig(**{k: tuple(v) if isinstance(v, list) else v
                                                for k, v in ds_cfg.items()}))
     cache_dir.mkdir(parents=True, exist_ok=True)
-    f.write_bytes(pickle.dumps(data))
+    # atomic: parallel runs never read a half-written cache file
+    tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+    tmp.write_bytes(pickle.dumps(data))
+    os.replace(tmp, f)
     return data
 
 
@@ -157,10 +160,17 @@ def main(argv=None):
     ap.add_argument("--subjects", type=int, nargs="+", default=None,
                     help="original subject numbers to load in every dataset (smoke runs); "
                          "default: all")
-    ap.add_argument("--epochs", type=int, default=50)
+    ap.add_argument("--epochs", type=int, default=50, help="maximum epochs of deep models")
+    ap.add_argument("--patience", type=int, default=None,
+                    help="early stopping: stop after N epochs without a better validation loss "
+                         "(best epoch restored); default: train all epochs")
+    ap.add_argument("--weight-decay", type=float, default=0.0,
+                    help="L2 weight decay (Adam) of deep models")
     ap.add_argument("--log-every", type=int, default=5, help="log EEGNet-style training progress every N epochs (0 = off)")
     ap.add_argument("--cache-dir", default="cache/unified")
     ap.add_argument("--refresh", action="store_true", help="ignore the epoch cache and re-read raw files")
+    ap.add_argument("--prepare-only", action="store_true",
+                    help="load the datasets into the epoch cache and stop (before parallel runs)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
 
@@ -188,6 +198,9 @@ def main(argv=None):
     banner("1/3 LOADING DATA (reference -> EOG removal -> montage -> band-pass -> resample -> epochs -> normalize)")
     cfgs = {n: dataset_cfg_for(n, ds_cfg, overrides) for n in a.datasets}
     data = {n: cached_load(n, cfgs[n], Path(a.cache_dir), a.refresh) for n in a.datasets}
+    if a.prepare_only:
+        log.info("--prepare-only: %s in the epoch cache %s, stopping", list(data), a.cache_dir)
+        return None
     sources = {d.info["data_source"] for d in data.values()}
     actual = sources.pop() if len(sources) == 1 else "unknown"
     if actual != expected:
@@ -215,7 +228,8 @@ def main(argv=None):
         eog_verdict = eog_control_step(a.datasets, cfgs, session_split, out)
         if eog_verdict is not None:
             table(eog_verdict.round(3), "EOG-only control")
-    reg = make_registry(epochs=a.epochs, log_every=a.log_every, device=a.device)
+    reg = make_registry(epochs=a.epochs, log_every=a.log_every, device=a.device,
+                        patience=a.patience, weight_decay=a.weight_decay)
     banner("3/3 EVALUATION (subject-wise folds; test subjects never seen in training or model "
            "selection)" if a.mode != "session" else
            "3/3 EVALUATION (within subject: train sessions -> test sessions, test session never in "
@@ -231,13 +245,18 @@ def main(argv=None):
         """One (pipeline, dataset) result; --resume loads a finished part instead of rerunning."""
         return run_or_load(out, label, run_hash, fn, log=log_) if a.resume else fn()
 
+    def store(label: str):
+        """--resume: finished (fold, seed) units of this part are kept and reused after a crash."""
+        return fold_store(out, label, run_hash) if a.resume else None
+
     def within(p, n, d):
         codes, uniq = pd.factorize(d.meta.subject_uid)       # run_nlnso wants int subject ids
         n_outer = a.n_outer if 0 < a.n_outer < len(uniq) else len(uniq)
         log.info("-> %s on %s: %d subjects, %d trials, %d folds", p, n, len(uniq), len(d.y),
                  n_outer)
         per, tr = run_nlnso(d.X, d.y, codes, reg[p], f"{p}|{n}", n_outer=n_outer,
-                            seeds=tuple(a.seeds), val_frac=a.val_frac, min_val=a.min_val_subjects, log=log_)
+                            seeds=tuple(a.seeds), val_frac=a.val_frac, min_val=a.min_val_subjects,
+                            log=log_, store=store(f"{p}|{n}"))
         # codes are run-local; subject_uid makes runs pairable
         per["subject_uid"], tr["subject_uid"] = uniq[per.subject], uniq[tr.subject]
         return per, tr
@@ -247,7 +266,7 @@ def main(argv=None):
         log.info("-> %s on %s: sessions %s -> %s, %d subjects", p, n, list(train_s), list(test_s),
                  d.meta.subject_uid.nunique())
         per, tr = run_cross_session(d, reg[p], f"{p}|{n}", train_s, test_s, seeds=tuple(a.seeds),
-                                    val_frac=a.val_frac, log=log_)
+                                    val_frac=a.val_frac, log=log_, store=store(f"{p}|{n}"))
         per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
         return per, tr
 
@@ -279,7 +298,7 @@ def main(argv=None):
                 return run_unified(pooled, a.mode, reg[p], p, seeds=tuple(a.seeds),
                                    n_outer=a.n_outer, val_frac=a.val_frac, min_val=a.min_val_subjects,
                                    max_train_trials_per_subject=a.train_trials_per_subject, log=log_,
-                                   **kw)
+                                   store=store(f"{p}|{a.mode}"), **kw)
             per, tr = unit(f"{p}|{a.mode}", cross_subject)
             per["dataset"] = per.subject.str.split(":").str[0]
             tr["dataset"] = tr.subject.str.split(":").str[0]

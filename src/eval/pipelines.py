@@ -37,13 +37,18 @@ class TorchPipeline:
     when training and validation class priors differ (e.g. SMOTE-balanced training, imbalanced validation)."""
 
     def __init__(self, build, epochs=50, lr=1e-3, batch_size=64, seed=0, weight_decay=0.0,
-                 device=None, max_norm=False, select="loss", log_every=0):
+                 device=None, max_norm=False, select="loss", log_every=0, patience=None):
         if select not in ("loss", "bal_acc"):
             raise ValueError(f"select must be 'loss' or 'bal_acc', got {select!r}")
+        if patience is not None and patience < 1:
+            raise ValueError(f"patience must be >= 1 or None, got {patience}")
         self.select = select
         self.log_every = log_every   # >0: log training progress every log_every epochs
         self.build, self.epochs, self.lr, self.bs = build, epochs, lr, batch_size
         self.seed, self.wd, self.max_norm = seed, weight_decay, max_norm
+        # early stopping: stop after ``patience`` epochs without a better validation key; the
+        # restored weights are still those of the best epoch. None = train all ``epochs`` (old behaviour).
+        self.patience = patience
         self.device = device or _device()
         self.model = None
 
@@ -52,10 +57,12 @@ class TorchPipeline:
         return torch.as_tensor(np.ascontiguousarray(X), dtype=torch.float32)
 
     def _eval(self, X, y):
+        """``X`` and ``y`` may be arrays or tensors already on the device (fit passes tensors)."""
         self.model.eval()
+        Xd = X if torch.is_tensor(X) else self._t(X)
         with torch.no_grad():
-            logits = torch.cat([self.model(xb.to(self.device)) for xb in self._t(X).split(256)])
-        yt = torch.as_tensor(y).to(self.device)
+            logits = torch.cat([self.model(xb.to(self.device)) for xb in Xd.split(256)])
+        yt = (y if torch.is_tensor(y) else torch.as_tensor(y)).to(self.device)
         self._last_bal = balanced_accuracy(yt.cpu().numpy(), logits.argmax(1).cpu().numpy())
         return nn.functional.cross_entropy(logits, yt).item(), (logits.argmax(1) == yt).float().mean().item()
 
@@ -67,18 +74,24 @@ class TorchPipeline:
         self.model = self.build(n_chans, n_classes, n_times).to(self.device)
         opt = torch.optim.Adam(self.model.parameters(), lr=self.lr, weight_decay=self.wd)
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=self.epochs)
-        Xt, yt = self._t(X_tr), torch.as_tensor(y_tr, dtype=torch.long)
+        # data moved to the device once (same values and order as per-batch copies, fewer transfers)
+        Xt = self._t(X_tr).to(self.device)
+        yt = torch.as_tensor(y_tr, dtype=torch.long).to(self.device)
+        Xv = self._t(X_val).to(self.device)
+        yv = torch.as_tensor(y_val, dtype=torch.long).to(self.device)
         g = torch.Generator().manual_seed(self.seed)
         best, best_state, best_key = (np.inf, 0.0), None, None
         hist = []
+        self.stopped_epoch_ = None
         for ep in range(self.epochs):
             self.model.train()
             tl, tc, tn = 0.0, 0, 0
             for idx in torch.randperm(len(Xt), generator=g).split(self.bs):
                 if len(idx) < 2:
                     continue
-                out = self.model(Xt[idx].to(self.device))
-                yb = yt[idx].to(self.device)
+                idx = idx.to(self.device)
+                out = self.model(Xt[idx])
+                yb = yt[idx]
                 loss = nn.functional.cross_entropy(out, yb)
                 opt.zero_grad()
                 loss.backward()
@@ -88,7 +101,7 @@ class TorchPipeline:
                 tl += loss.item() * len(idx); tc += (out.argmax(1) == yb).sum().item(); tn += len(idx)
             lr = opt.param_groups[0]["lr"]
             sched.step()
-            vl, va = self._eval(X_val, y_val)
+            vl, va = self._eval(Xv, yv)
             vb = self._last_bal
             hist.append(dict(epoch=ep, train_loss=tl / max(tn, 1), train_acc=tc / max(tn, 1),
                              val_loss=vl, val_acc=va, val_bal_acc=vb, lr=lr))
@@ -99,6 +112,12 @@ class TorchPipeline:
             if best_key is None or key < best_key:
                 best_key, best, best_state = key, (vl, va), copy.deepcopy(self.model.state_dict())
                 self.best_epoch_ = ep
+            elif self.patience is not None and ep - self.best_epoch_ >= self.patience:
+                self.stopped_epoch_ = ep
+                if self.log_every:
+                    logger.info("early stop at epoch %d: no better validation for %d epochs",
+                                ep + 1, self.patience)
+                break
         if self.log_every:
             logger.info("best epoch %d (val_loss=%.3f, val_acc=%.2f)", self.best_epoch_ + 1, *best)
         self.model.load_state_dict(best_state)
@@ -196,8 +215,12 @@ class HeogLDA:
         return self.clf.predict_proba(self._feat(X))
 
 
-def make_registry(epochs: int = 50, device=None, log_every: int = 0) -> dict:
-    kw = dict(epochs=epochs, device=device, log_every=log_every)
+def make_registry(epochs: int = 50, device=None, log_every: int = 0, patience: int | None = None,
+                  weight_decay: float = 0.0) -> dict:
+    """Deep pipelines get ``epochs`` (maximum), early-stopping ``patience`` and L2 ``weight_decay``
+    (Adam); defaults reproduce the earlier runs (all epochs, no weight decay)."""
+    kw = dict(epochs=epochs, device=device, log_every=log_every, patience=patience,
+              weight_decay=weight_decay)
     return {
         "eegnet": eegnet(False, **kw),
         "eegnet_maxnorm": eegnet(True, **kw),

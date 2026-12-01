@@ -1,0 +1,16 @@
+# Window ablation: identical to bipolar3_highpass.yaml (window 0.5-4.0 s after the cue) except that the
+# window starts at the cue (0-4.0 s). The first 0.5 s holds the visual response to the cue and the saccade
+# towards it; in PhysioNet the target appears on the left / right of the screen, in BCI IV 2a/2b the cue
+# is in the centre, so a large drop from 0-4 s to 0.5-4 s in PhysioNet only points to the lateral cue.
+dataset:
+  montage: bipolar3
+  reference: native
+  eog: highpass
+  eog_highpass: 1.0
+  band: [7.0, 30.0]
+  causal: false
+  sfreq: 160.0
+  tmin: 0.0
+  tmax: 4.0
+  normalization: zscore_subject_channel
+  reject_artifacts: false

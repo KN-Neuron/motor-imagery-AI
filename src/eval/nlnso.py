@@ -43,9 +43,11 @@ def run_nlnso(
     make_pipeline: Callable[[int], object], name: str,
     n_outer: int = 5, seeds=(0,), val_frac: float = 0.15, split_seed: int = 0,
     balance_eval: bool = False, log: Callable[[str], None] | None = None, history: list | None = None,
-    min_val: int = 1,
+    min_val: int = 1, store=None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
+    ``store``: optional ``src.eval.resume.FoldStore``; finished (fold, seed) units are saved there
+    and reused instead of retrained (their training history is then not collected again).
     ``make_pipeline(seed)`` returns an object with
     ``fit(X_tr, y_tr, X_val, y_val)`` and ``predict_proba(X) -> (n, n_classes)``.
     Returns (per_subject_df, per_trial_df). Per-subject accuracy is averaged
@@ -58,6 +60,13 @@ def run_nlnso(
         assert not (set(tr) & set(va)) and not (set(tr) & set(te)) and not (set(va) & set(te))
         m_tr, m_va, m_te = (np.isin(subjects, g) for g in (tr, va, te))
         for seed in seeds:
+            key = f"fold{fold}_seed{seed}"
+            cached = store.get(key) if store is not None else None
+            if cached is not None:
+                trial_rows.extend(cached)
+                if log:
+                    log(f"[{name}] fold {fold + 1}/{n_outer} seed {seed} loaded from checkpoint")
+                continue
             pipe = make_pipeline(seed)
             pipe.fit(X[m_tr], y[m_tr], X[m_va], y[m_va])
             proba = pipe.predict_proba(X[m_te])  # test used once, after selection
@@ -67,8 +76,11 @@ def run_nlnso(
             n_runs += 1
             if log:
                 log(f"[{name}] fold {fold + 1}/{n_outer} seed {seed} done, {time.time() - t0:.0f}s elapsed")
-            for s, yt, p, pr in zip(subjects[m_te], y[m_te], pred, proba[:, -1]):
-                trial_rows.append((name, int(s), fold, seed, int(yt), int(p), float(pr)))
+            rows = [(name, int(s), fold, seed, int(yt), int(p), float(pr))
+                    for s, yt, p, pr in zip(subjects[m_te], y[m_te], pred, proba[:, -1])]
+            trial_rows.extend(rows)
+            if store is not None:
+                store.put(key, rows)
     return aggregate_trials(trial_rows)
 
 

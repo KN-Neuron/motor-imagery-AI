@@ -112,6 +112,9 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
 
 ## 3. Runy (maszyna z GPU)
 
+- [x] Pod GPU: równoległe runy (`JOBS`), dane na urządzeniu raz, atomowy cache i `--prepare-only`, early stopping (`--patience`), L2 (`--weight-decay`), checkpointy per (fold, seed), profil `PROFILE=lean`.
+- [x] Ablacja okna 0-4 s vs 0,5-4 s (faza `window`): test hipotezy bocznego bodźca w PhysioNet.
+
 - [ ] `scripts/run_paper_night.sh` (seedy 0-4); potem faza `multiclass`, gdy będzie kod.
 - [ ] Przejrzeć `status.tsv`, logi kroków z błędem, `eog_control/verdict.csv`.
 - [ ] Moc: przy 9 osobach (2a, 2b) Wilcoxon dwustronny nie zejdzie poniżej p = 2/512 ≈ 0,004; z korektą

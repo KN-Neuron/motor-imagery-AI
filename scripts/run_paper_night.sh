@@ -18,12 +18,20 @@
 #   multiclass  full classification: 2a and PhysioNet 4 classes, PhysioNet -> 2a on 3 shared classes,
 #            binary vs full on 2a through ITR and kappa
 #   typing   ITR and typing speed with the BrainBoard speller per model (scripts/typing_cost.py)
+#   window   window ablation: 0-4 s vs 0.5-4 s after the cue (lateral visual cue in PhysioNet,
+#            central cue in 2a/2b) on within PhysioNet, LOSO 2a/2b and session 2a/2b
+#   window_compare  each window0 run vs its 0.5-4 s baseline, per protocol and model
 # Options (env): ROOT=results/paper  SEEDS="0 1 2 3 4"  EPOCHS=50  DEVICE=cuda|mps|cpu  DRY_RUN=1
 #                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)
 #                PIPES22="csp_lda_k4 ts_lr eegnet shallow"  PIPES4="csp_lda ts_lr eegnet shallow" (4 classes)
 #                SMOKE=1: the whole matrix on subjects 1-7 of every dataset, seed 0, 1 epoch, into
 #                results/paper_smoke; run it first on a new machine (minutes), then read the timings.
 #                SKIP_PREFLIGHT=1: do not check versions and data before starting.
+#                PROFILE=lean: seeds 0-2, no Shallow, normalization ablation with classical models plus
+#                EEGNet only in LOSO 2a/2b (about a quarter of the full cost).
+#                PATIENCE=10 (early stopping), WEIGHT_DECAY=1e-4 (L2) for deep models; empty = off.
+#                JOBS=N: run the training steps N at a time (one GPU is shared; see scripts/run_queue.py);
+#                data are cached first, comparisons run after all training steps.
 # Output: $ROOT/<run>/ (per_subject, per_trial, summary, run_meta, run.log), $ROOT/logs/<step>.log,
 #         $ROOT/status.tsv (step, start, end, exit code), $ROOT/env/ (git, pip freeze), $ROOT/compare_*/
 # Interrupted? Run the same command again: every run uses --resume, finished (pipeline, dataset) parts
@@ -38,22 +46,51 @@ if [ -n "$SMOKE" ]; then
   SUBJ="--subjects 1 2 3 4 5 6 7"
   EOG_SUBJ="--subjects 1 2 3"
 fi
+if [ "${PROFILE:-full}" = lean ]; then
+  SEEDS="${SEEDS:-0 1 2}"
+  PIPES="${PIPES:-csp_lda_k2 ts_lr eegnet}"
+  PIPES22="${PIPES22:-csp_lda_k4 ts_lr eegnet}"
+  PIPES4="${PIPES4:-csp_lda ts_lr eegnet}"
+  PIPES_NORM="${PIPES_NORM:-csp_lda_k2 ts_lr}"
+  NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
+fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within cross pooled eog compare norm norm_compare multiclass typing}"
+PHASES="${PHASES:-session within cross pooled eog compare norm norm_compare window window_compare multiclass typing}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
+PATIENCE="${PATIENCE-10}"
+WEIGHT_DECAY="${WEIGHT_DECAY-0.0001}"
 PIPES="${PIPES:-csp_lda_k2 ts_lr eegnet shallow}"
 PIPES22="${PIPES22:-csp_lda_k4 ts_lr eegnet shallow}"
 PIPES4="${PIPES4:-csp_lda ts_lr eegnet shallow}"
 PIPES_NORM="${PIPES_NORM:-csp_lda_k2 ts_lr eegnet}"
+NORM_DL="${NORM_DL-}"
 NORM_VARIANTS="${NORM_VARIANTS:-none ea zscore_calib ea_calib}"
-DD=${DATA_DIR:+--data-dir "$DATA_DIR"}
-DEV=${DEVICE:+--device "$DEVICE"}
+REG=""
+[ -n "$PATIENCE" ] && REG="$REG --patience $PATIENCE"
+[ -n "$WEIGHT_DECAY" ] && REG="$REG --weight-decay $WEIGHT_DECAY"
+QUEUE=""
+if [ -n "${JOBS:-}" ] && [ "$JOBS" -gt 1 ] && [ -z "$DRY_RUN" ]; then
+  QUEUE="$ROOT/queue"
+  mkdir -p "$QUEUE" && : > "$QUEUE/main.tsv" && : > "$QUEUE/post.tsv"
+fi
+DD=()    # arrays, so a data directory with spaces stays one argument
+[ -n "$DATA_DIR" ] && DD=(--data-dir "$DATA_DIR")
+DEV=()
+[ -n "$DEVICE" ] && DEV=(--device "$DEVICE")
 BNCI="bci_iv_2a bci_iv_2b"
 
 run() {  # run <step-name> <command...>: logged, timed, never stops the whole matrix
   local name=$1; shift
   if [ -n "$DRY_RUN" ]; then echo "$*"; return; fi
+  if [ -n "$QUEUE" ]; then   # JOBS > 1: training steps run in parallel later, the rest after them
+    case "$2" in
+      scripts/run_unified.py|scripts/run_eog_control.py) q=main ;;
+      *) q=post ;;
+    esac
+    printf '%s\t%s\n' "$name" "$(printf '%q ' "$@")" >> "$QUEUE/$q.tsv"
+    return
+  fi
   echo "##### $name  $(date '+%F %T')"
   local t0; t0=$(date '+%F %T')
   "$@" 2>&1 | tee "$ROOT/logs/$name.log"
@@ -66,16 +103,18 @@ unified() {  # unified <run-name> <config-name> <run_unified args...>
   local name=$1 cfg=$2; shift 2
   # shellcheck disable=SC2086
   run "$name" python scripts/run_unified.py --config "configs/unified/$cfg.yaml" --seeds $SEEDS \
-    --epochs "$EPOCHS" --resume --out "$ROOT/$name" $DD $DEV $SUBJ "$@"
+    --epochs "$EPOCHS" $REG --resume --out "$ROOT/$name" "${DD[@]}" "${DEV[@]}" $SUBJ "$@"
 }
 
 if [ -z "$DRY_RUN" ]; then
   mkdir -p "$ROOT/logs" "$ROOT/env"
   [ -f .venv/bin/activate ] && source .venv/bin/activate
-  [ -n "$MNE_DATA" ] || echo "##### WARNING: MNE_DATA is not set, BNCI files go to the MOABB default location"
+  # without MNE_DATA, MOABB would download BNCI into its default location and set MNE_DATA in ~/.mne:
+  # never start a long run that way (also not with SKIP_PREFLIGHT)
+  [ -n "$MNE_DATA" ] || { echo "##### MNE_DATA is not set: point it to the BNCI files (make paper-fetch)"; exit 1; }
   if [ -z "$SKIP_PREFLIGHT" ]; then   # wrong package versions or missing data: stop now, not at 3 a.m.
     # shellcheck disable=SC2086
-    python scripts/fetch_data.py --check $DD || { echo "##### PREFLIGHT FAILED (see above)"; exit 1; }
+    python scripts/fetch_data.py --check "${DD[@]}" || { echo "##### PREFLIGHT FAILED (see above)"; exit 1; }
   fi
   { git rev-parse HEAD; git status --porcelain; } > "$ROOT/env/git.txt"
   python -m pip freeze --all > "$ROOT/env/pip_freeze.txt" 2>&1
@@ -91,6 +130,9 @@ for phase in $PHASES; do
         --pipelines $PIPES --eog-control
       # shellcheck disable=SC2086
       unified session_bipolar3_no_eog bipolar3_no_eog --mode session --datasets $BNCI --pipelines $PIPES
+      # z-score / 0.5-4 s baseline of the normalization and window ablations (highpass = none at 7-30 Hz)
+      # shellcheck disable=SC2086
+      unified session_bipolar3_highpass bipolar3_highpass --mode session --datasets $BNCI --pipelines $PIPES
       # EOG ablation in the wide band (0.5-30 Hz), where ocular activity is still in the EEG; at 7-30 Hz
       # the highpass method equals none (configs/unified/bipolar3_highpass.yaml), so it is not run there
       for v in no_eog highpass regression_eog; do
@@ -149,16 +191,13 @@ for phase in $PHASES; do
     norm)
       # normalization / alignment ablation on the cross-subject protocols (+ session); the z-score
       # baselines are the bipolar3_highpass runs of the within / cross / pooled phases
-      # shellcheck disable=SC2086
-      unified session_bipolar3_highpass bipolar3_highpass --mode session --datasets $BNCI \
-        --pipelines $PIPES_NORM
       for v in $NORM_VARIANTS; do
         cfg="bipolar3_norm_$v"
         # shellcheck disable=SC2086
         unified "norm_${v}_within_physionet" "$cfg" --mode within --datasets physionet \
           --pipelines $PIPES_NORM --n-outer 5
         # shellcheck disable=SC2086
-        unified "norm_${v}_within_bnci" "$cfg" --mode within --datasets $BNCI --pipelines $PIPES_NORM \
+        unified "norm_${v}_within_bnci" "$cfg" --mode within --datasets $BNCI --pipelines $PIPES_NORM $NORM_DL \
           --n-outer 0 --min-val-subjects 2
         # shellcheck disable=SC2086
         unified "norm_${v}_cross_physionet_to_bci_iv_2a" "$cfg" --mode cross --datasets physionet bci_iv_2a \
@@ -180,9 +219,35 @@ for phase in $PHASES; do
         esac
         runs=("zscore=$ROOT/$base")
         for v in $NORM_VARIANTS; do runs+=("$v=$ROOT/norm_${v}_$proto"); done
-        for p in $PIPES_NORM; do
+        pipes="$PIPES_NORM"
+        [ "$proto" = within_bnci ] && pipes="$PIPES_NORM $NORM_DL"
+        for p in $pipes; do
           run "compare_norm_${proto}_$p" python scripts/compare_unified.py --runs "${runs[@]}" \
             --pipelines "$p" --reference "zscore:$p" --out "$ROOT/compare_norm_${proto}_$p"
+        done
+      done ;;
+    window)
+      # does the first 0.5 s after the cue carry class information that is not motor imagery?
+      # PhysioNet shows the target on the left / right of the screen (lateral cue), 2a/2b in the centre
+      # shellcheck disable=SC2086
+      unified window0_within_physionet bipolar3_window0 --mode within --datasets physionet \
+        --pipelines $PIPES --n-outer 5
+      # shellcheck disable=SC2086
+      unified window0_within_bnci bipolar3_window0 --mode within --datasets $BNCI --pipelines $PIPES \
+        --n-outer 0 --min-val-subjects 2
+      # shellcheck disable=SC2086
+      unified window0_session bipolar3_window0 --mode session --datasets $BNCI --pipelines $PIPES ;;
+    window_compare)
+      for proto in within_physionet within_bnci session; do
+        case $proto in
+          within_physionet) base=within_bipolar3_highpass_physionet ;;
+          within_bnci) base=within_bipolar3_highpass_bnci ;;
+          session) base=session_bipolar3_highpass ;;
+        esac
+        for p in $PIPES; do
+          run "compare_window_${proto}_$p" python scripts/compare_unified.py \
+            --runs "w05=$ROOT/$base" "w0=$ROOT/window0_$proto" --pipelines "$p" \
+            --reference "w05:$p" --out "$ROOT/compare_window_${proto}_$p"
         done
       done ;;
     multiclass)
@@ -215,6 +280,9 @@ for phase in $PHASES; do
     *) echo "unknown phase: $phase" >&2 ;;
   esac
 done
+if [ -n "$QUEUE" ]; then
+  python scripts/run_queue.py --jobs "$JOBS" --root "$ROOT" --main "$QUEUE/main.tsv" --post "$QUEUE/post.tsv"
+fi
 echo "##### ALL DONE $(date '+%F %T')"
 if [ -z "$DRY_RUN" ] && [ -f "$ROOT/status.tsv" ]; then
   python - "$ROOT/status.tsv" "${SMOKE:+smoke}" <<'PY'

@@ -28,7 +28,7 @@ def _opt(cmd, name):
 def test_matrix_is_well_formed(tmp_path):
     cmds = _dry(tmp_path)
     unified = [c for c in cmds if c[1] == "scripts/run_unified.py"]
-    assert len(unified) == 17 + 21          # + normalization ablation
+    assert len(unified) == 17 + 21 + 3      # + normalization ablation + window ablation
     cfgs = [_opt(c, "--config")[0] for c in unified if _opt(c, "--mode") == ["session"]]
     # highpass equals none at 7-30 Hz: in session mode only as the z-score baseline of the
     # normalization ablation, never in an EOG comparison
@@ -36,7 +36,9 @@ def test_matrix_is_well_formed(tmp_path):
     hp_out = str(tmp_path / "paper" / "session_bipolar3_highpass")
     users = [c for c in cmds
              if c[1] == "scripts/compare_unified.py" and any(hp_out in x for x in c)]
-    assert users and all("compare_norm_session_" in _opt(c, "--out")[0] for c in users)
+    outs_users = [_opt(c, "--out")[0] for c in users]
+    assert users and all("compare_norm_session_" in o or "compare_window_session_" in o
+                         for o in outs_users)
     for v in ("no_eog", "highpass", "regression_eog"):
         assert f"configs/unified/bipolar3_wb_{v}.yaml" in cfgs
     reg = make_registry()
@@ -56,7 +58,7 @@ def test_matrix_is_well_formed(tmp_path):
         assert all(spec.split("=", 1)[1] in outs for spec in _opt(c, "--runs"))
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
     # 3 per model (4 models) + within_bnci + binary vs full + 5 protocols x 3 models (normalization)
-    assert len(compare) == 3 * 4 + 2 + 5 * 3
+    assert len(compare) == 3 * 4 + 2 + 5 * 3 + 3 * 4   # + window: 3 protocols x 4 models
     for c in compare:                                       # compare reads only runs of the matrix
         labels = []
         for spec in _opt(c, "--runs"):
@@ -74,3 +76,33 @@ def test_phase_selection_and_options(tmp_path):
     assert all(_opt(c, "--mode") == ["session"] for c in cmds)
     assert all(_opt(c, "--seeds") == ["0"] and _opt(c, "--device") == ["mps"] for c in cmds)
     assert all(_opt(c, "--data-dir") == ["/data/eegmmidb"] for c in cmds)
+
+
+def test_lean_profile_and_regularization(tmp_path):
+    cmds = _dry(tmp_path, PROFILE="lean")
+    unified = [c for c in cmds if c[1] == "scripts/run_unified.py"]
+    assert all(_opt(c, "--seeds") == ["0", "1", "2"] for c in unified)
+    assert not any("shallow" in _opt(c, "--pipelines") for c in unified)
+    assert all(_opt(c, "--patience") == ["10"] and _opt(c, "--weight-decay") == ["0.0001"]
+               for c in unified)
+    norm = {_opt(c, "--out")[0].split("/")[-1]: _opt(c, "--pipelines") for c in unified
+            if "/norm_" in _opt(c, "--out")[0]}
+    assert all(("eegnet" in p) == name.endswith("_within_bnci") for name, p in norm.items())
+    full = _dry(tmp_path, PATIENCE="", WEIGHT_DECAY="")
+    assert not any("--patience" in c or "--weight-decay" in c for c in full)
+
+
+def test_window_ablation_pairs_runs_with_their_baselines(tmp_path):
+    cmds = _dry(tmp_path)
+    unified = {_opt(c, "--out")[0]: c for c in cmds if c[1] == "scripts/run_unified.py"}
+    win = [c for o, c in unified.items() if "/window0_" in o]
+    assert len(win) == 3
+    assert all(_opt(c, "--config") == ["configs/unified/bipolar3_window0.yaml"] for c in win)
+    for c in cmds:
+        if c[1] == "scripts/compare_unified.py" and "compare_window_" in _opt(c, "--out")[0]:
+            base, w0 = (spec.split("=", 1)[1] for spec in _opt(c, "--runs"))
+            b, w = unified[base], unified[w0]
+            for opt in ("--mode", "--datasets", "--n-outer", "--min-val-subjects", "--seeds"):
+                assert (opt in b) == (opt in w), opt
+                assert opt not in b or _opt(b, opt) == _opt(w, opt), opt
+            assert _opt(c, "--pipelines")[0] in _opt(b, "--pipelines")
