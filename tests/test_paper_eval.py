@@ -460,3 +460,10 @@ def test_code_hash_changes_with_code(tmp_path):
     assert code_hash(("pkg",), root=tmp_path) != h1
     p = provenance()
     assert p["packages"]["numpy"] and len(p["preproc_code_hash"]) == 10
+
+
+def test_preproc_hash_covers_physionet_loader_files():
+    from src.eval.provenance import PREPROC_MODULES, PREPROC_PACKAGES
+    loader_files = {"src/data/loader.py", "src/data/loading.py", "src/data/subjects.py"}
+    assert loader_files <= set(PREPROC_MODULES)
+    assert {"mne", "moabb"} <= set(PREPROC_PACKAGES)

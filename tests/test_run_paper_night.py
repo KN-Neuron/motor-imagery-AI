@@ -57,8 +57,9 @@ def test_matrix_is_well_formed(tmp_path):
     for c in typing:
         assert all(spec.split("=", 1)[1] in outs for spec in _opt(c, "--runs"))
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
-    # 3 per model (4 models) + within_bnci + binary vs full + 5 protocols x 3 models (normalization)
-    assert len(compare) == 3 * 4 + 2 + 5 * 3 + 3 * 4   # + window: 3 protocols x 4 models
+    # 3 per model (4 models) + within_bnci per model (4) + binary vs full
+    # + 5 protocols x 3 models (normalization)
+    assert len(compare) == 3 * 4 + 4 + 1 + 5 * 3 + 3 * 4   # + window: 3 protocols x 4 models
     for c in compare:                                       # compare reads only runs of the matrix
         labels = []
         for spec in _opt(c, "--runs"):

@@ -27,7 +27,7 @@ FIG, TAB = W / "fig", W / "tab"
 FIG.mkdir(parents=True, exist_ok=True), TAB.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(REPO))
 from src.eval.nlnso import nlnso_splits  # noqa: E402
-from src.eval.stats import binomial_threshold, bootstrap_ci, n_subjects_paired, wolpaw_itr  # noqa: E402
+from src.eval.stats import binomial_threshold, mean_ci, n_subjects_paired, wolpaw_itr  # noqa: E402
 from src.eval.typing_cost import BRAINBOARD_STATIC, char_weights, expected_actions, ring_moves  # noqa: E402
 from src.eval.unified import stratified_subject_splits  # noqa: E402
 
@@ -692,8 +692,8 @@ def preview():
                         acc=g.acc.mean(),
                         kappa=g.kappa.mean(),
                         itr=itr.mean(),
-                        itr_lo=bootstrap_ci(itr)[0],
-                        itr_hi=bootstrap_ci(itr)[1],
+                        itr_lo=mean_ci(itr)[0],
+                        itr_hi=mean_ci(itr)[1],
                     )
                 )
         b = pd.DataFrame(rows)

@@ -23,7 +23,7 @@ from src.datasets.adapters import get_adapter  # noqa: E402
 from src.eval.eog_control import run_eog_control  # noqa: E402
 from src.eval.provenance import provenance  # noqa: E402
 from src.eval.sessions import SESSION_SPLITS  # noqa: E402
-from src.eval.stats import bootstrap_ci  # noqa: E402
+from src.eval.stats import mean_ci  # noqa: E402
 
 mne.set_log_level("WARNING")
 log = logging.getLogger("run_eog_control")
@@ -54,7 +54,7 @@ def main(argv=None):
         )
         per["dataset"] = tr["dataset"] = n
         per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
-        lo, hi = bootstrap_ci(per.acc.values)
+        lo, hi = mean_ci(per.acc.values)
         rows.append(
             dict(
                 pipeline="eog_only_lr",

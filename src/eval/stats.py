@@ -35,12 +35,25 @@ def bootstrap_ci(values, stat=np.mean, n_boot: int = 10000, level: float = 0.95,
     return float(np.quantile(boots, a)), float(np.quantile(boots, 1 - a))
 
 
+def mean_ci(values, level: float = 0.95, small_n: int = 30, **boot_kw):
+    """CI of the mean over subjects. Below ``small_n`` subjects a t interval (the percentile
+    bootstrap covers about 89% instead of 95% at n = 9, simulation in docs/paper/AUDIT.md);
+    from ``small_n`` on the percentile bootstrap, as before."""
+    v = np.asarray(values, float)
+    if len(v) < 2:
+        return float(v.mean()), float(v.mean())
+    if len(v) >= small_n:
+        return bootstrap_ci(v, np.mean, level=level, **boot_kw)
+    half = stats.t.ppf(0.5 + level / 2, len(v) - 1) * v.std(ddof=1) / np.sqrt(len(v))
+    return float(v.mean() - half), float(v.mean() + half)
+
+
 def summarize(acc, n_correct=None, n_trials=None, seed: int = 0) -> dict:
     """Mean/median with bootstrap CIs and fractions above chance-threshold and 70%."""
     acc = np.asarray(acc, float)
     out = {
         "n_subjects": len(acc),
-        "mean": acc.mean(), "mean_ci": bootstrap_ci(acc, np.mean, seed=seed),
+        "mean": acc.mean(), "mean_ci": mean_ci(acc, seed=seed),
         "median": float(np.median(acc)), "median_ci": bootstrap_ci(acc, np.median, seed=seed),
         "q25": float(np.quantile(acc, .25)), "q75": float(np.quantile(acc, .75)),
         "frac_ge_70": float((acc >= 0.70).mean()),
@@ -57,7 +70,7 @@ def paired_wilcoxon(a, b) -> dict:
     if np.allclose(d, 0):
         return {"mean_diff": 0.0, "p": 1.0, "diff_ci": (0.0, 0.0)}
     res = stats.wilcoxon(a, b)
-    return {"mean_diff": float(d.mean()), "p": float(res.pvalue), "diff_ci": bootstrap_ci(d)}
+    return {"mean_diff": float(d.mean()), "p": float(res.pvalue), "diff_ci": mean_ci(d)}
 
 
 def n_correct_for_test(n_correct_mean) -> np.ndarray:

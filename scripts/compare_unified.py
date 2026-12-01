@@ -34,9 +34,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.eval.stats import (  # noqa: E402
     above_chance,
     binomial_threshold,
-    bootstrap_ci,
     friedman,
     holm,
+    mean_ci,
     n_correct_for_test,
     paired_wilcoxon,
     rank_biserial_paired,
@@ -98,7 +98,7 @@ def summary_table(long: pd.DataFrame, alpha: float, chance_override: float | Non
     for (ds, cond), g in long.groupby(["dataset", "condition"], sort=True):
         k = int(g.n_classes.iloc[0])
         chance = chance_override or 1.0 / k
-        lo, hi = bootstrap_ci(g.acc.values)
+        lo, hi = mean_ci(g.acc.values)
         sig = significant(n_correct_for_test(g.n_correct), g.n_trials.astype(int), alpha, chance)
         n_tr = int(g.n_trials.median())
         rows.append(
@@ -124,8 +124,8 @@ def summary_table(long: pd.DataFrame, alpha: float, chance_override: float | Non
                 kappa=g.kappa.mean(),
                 # Wolpaw ITR per subject, then mean over subjects
                 itr_bits=float(np.mean(itr := wolpaw_itr(g.acc.values, k))),
-                itr_ci_lo=bootstrap_ci(itr)[0],
-                itr_ci_hi=bootstrap_ci(itr)[1],
+                itr_ci_lo=mean_ci(itr)[0],
+                itr_ci_hi=mean_ci(itr)[1],
             )
         )
     return pd.DataFrame(rows)

@@ -185,9 +185,12 @@ for phase in $PHASES; do
                  "wbreg=$ROOT/session_bipolar3_wb_regression_eog" --pipelines "$p" \
           --reference "none:$p" --out "$ROOT/compare_band_$p"
       done
-      run compare_within_bnci python scripts/compare_unified.py \
-        --runs "hp=$ROOT/within_bipolar3_highpass_bnci" "reg=$ROOT/within_bipolar3_regression_eog_bnci" \
-        --out "$ROOT/compare_within_bnci" ;;
+      # per model, regression vs highpass: all pairs of model x variant would test meaningless pairs
+      for p in $PIPES; do
+        run "compare_within_bnci_$p" python scripts/compare_unified.py \
+          --runs "hp=$ROOT/within_bipolar3_highpass_bnci" "reg=$ROOT/within_bipolar3_regression_eog_bnci" \
+          --pipelines "$p" --reference "hp:$p" --out "$ROOT/compare_within_bnci_$p"
+      done ;;
     norm)
       # normalization / alignment ablation on the cross-subject protocols (+ session); the z-score
       # baselines are the bipolar3_highpass runs of the within / cross / pooled phases

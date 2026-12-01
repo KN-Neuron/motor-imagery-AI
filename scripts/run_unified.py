@@ -36,10 +36,15 @@ from src.datasets.contract import UnifiedData  # noqa: E402
 from src.datasets.pipeline import class_counts  # noqa: E402
 from src.eval.nlnso import run_nlnso  # noqa: E402
 from src.eval.pipelines import make_registry  # noqa: E402
-from src.eval.provenance import code_hash, provenance  # noqa: E402
+from src.eval.provenance import (  # noqa: E402
+    PREPROC_PACKAGES,
+    code_hash,
+    package_versions,
+    provenance,
+)
 from src.eval.resume import cfg_hash, fold_store, run_or_load  # noqa: E402
 from src.eval.sessions import parse_session_split, run_cross_session  # noqa: E402
-from src.eval.stats import bootstrap_ci  # noqa: E402
+from src.eval.stats import mean_ci  # noqa: E402
 from src.eval.unified import run_unified  # noqa: E402
 from src.logging_ui import banner, effective_source, set_data_source, setup_logging, table  # noqa: E402
 
@@ -54,8 +59,10 @@ def dataset_cfg_for(name: str, base: dict, overrides: dict | None) -> dict:
 
 
 def cached_load(name: str, ds_cfg: dict, cache_dir: Path, refresh: bool = False) -> UnifiedData:
-    # the preprocessing code hash is part of the key: a code change never reuses stale epochs
-    key = hashlib.md5(json.dumps([name, ds_cfg, code_hash()], sort_keys=True,
+    # code hash and library versions are part of the key: neither a code change nor an upgrade
+    # of mne / moabb / numpy / scipy reuses stale epochs
+    key = hashlib.md5(json.dumps([name, ds_cfg, code_hash(), package_versions(PREPROC_PACKAGES)],
+                                 sort_keys=True,
                                  default=str).encode()).hexdigest()[:10]
     f = cache_dir / f"{name}_{key}.pkl"
     if f.exists() and not refresh:
@@ -128,7 +135,7 @@ def eog_control_step(datasets, cfgs: dict, session_split: dict, out: Path) -> pd
 def summarize(per: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     rows = []
     for key, g in per.groupby(by):
-        lo, hi = bootstrap_ci(g.acc.values)
+        lo, hi = mean_ci(g.acc.values)
         rows.append(dict(zip(by, key if isinstance(key, tuple) else (key,)), n_subjects=len(g),
                          acc=round(g.acc.mean() * 100, 1), ci_lo=round(lo * 100, 1), ci_hi=round(hi * 100, 1)))
     return pd.DataFrame(rows)

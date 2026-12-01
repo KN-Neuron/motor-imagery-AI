@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.eval.stats import bootstrap_ci, wolpaw_itr  # noqa: E402
+from src.eval.stats import mean_ci, wolpaw_itr  # noqa: E402
 from src.eval.typing_cost import (  # noqa: E402
     LAYOUTS,
     char_weights,
@@ -79,7 +79,7 @@ def main(argv=None):
     for (ds, cond), g in per.groupby(["dataset", "condition"], sort=True):
         r = dict(dataset=ds, condition=cond, n_subjects=len(g), acc=g.acc.mean())
         for col in ("itr_bits", "bits_per_min", "actions_per_char", "chars_per_min"):
-            lo, hi = bootstrap_ci(g[col].values)
+            lo, hi = mean_ci(g[col].values)
             r.update({col: g[col].mean(), f"{col}_lo": lo, f"{col}_hi": hi})
         rows.append(r)
     summ = pd.DataFrame(rows)

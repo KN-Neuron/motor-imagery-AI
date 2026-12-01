@@ -26,7 +26,16 @@ PACKAGES = (
     "moabb",
 )
 # modules whose code changes what ``load_dataset`` returns
-PREPROC_MODULES = ("src/datasets", "src/data/normalization.py")
+PREPROC_MODULES = (
+    "src/datasets",
+    "src/data/normalization.py",
+    # the PhysioNet adapter reads EDF files and applies subject exclusions through these
+    "src/data/loader.py",
+    "src/data/loading.py",
+    "src/data/subjects.py",
+)
+# libraries whose version can change the epochs (reading, filtering, resampling, regression)
+PREPROC_PACKAGES = ("mne", "moabb", "numpy", "scipy")
 
 
 def _git(*args: str) -> str | None:
