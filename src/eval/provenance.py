@@ -56,10 +56,13 @@ def git_state() -> dict:
     tracked = _git("status", "--porcelain", "--untracked-files=no")
     untracked = _git("status", "--porcelain", "--untracked-files=all", "--", *CODE_DIRS)
     dirty = None if tracked is None or untracked is None else bool(tracked or untracked)
+    tags = _git("tag", "--points-at", "HEAD")
     return {
         "commit": _git("rev-parse", "HEAD"),
         "branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
         "dirty": dirty,
+        # a paper-frozen-* tag marks the configuration fixed before the confirmatory runs (F10)
+        "tags": None if tags is None else tags.split(),
     }
 
 

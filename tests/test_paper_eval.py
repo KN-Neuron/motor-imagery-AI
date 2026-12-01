@@ -264,6 +264,8 @@ def test_compare_unified_matches_subjects_by_uid(tmp_path):
     assert set(summ.condition) == {"hp:csp_lda", "hp:ts_lr", "reg:csp_lda"}
     report = (tmp_path / "cmp" / "report.md").read_text()
     assert "bci_iv_2a" in report and "Holm" in report
+    # F14: mean ITR (per subject, cut at zero) is never below the ITR of the mean accuracy
+    assert (summ.itr_of_mean_acc <= summ.itr_bits + 1e-12).all() and "ITR of mean acc." in report
 
 
 def test_compare_unified_reads_old_within_outputs(tmp_path):
@@ -530,3 +532,15 @@ def test_git_state_reports_untracked_code_as_dirty():
     finally:
         pv._git = orig
     assert any(set(pv.CODE_DIRS) <= set(c) for c in calls)
+
+
+def test_git_state_records_tags_on_head():
+    from src.eval import provenance as pv
+
+    def fake(*args):
+        return "paper-frozen-v1\nother" if args[:2] == ("tag", "--points-at") else ""
+    orig, pv._git = pv._git, fake
+    try:
+        assert pv.git_state()["tags"] == ["paper-frozen-v1", "other"]
+    finally:
+        pv._git = orig

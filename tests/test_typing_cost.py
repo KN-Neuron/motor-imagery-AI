@@ -96,5 +96,8 @@ def test_typing_cost_script(tmp_path):
     s = summ.set_index("condition")
     assert s.loc["none:eegnet", "chars_per_min"] > s.loc["reg:eegnet", "chars_per_min"]
     assert curve.chars_per_min.is_monotonic_increasing
+    # F14: the ITR of the mean accuracy is reported next to the mean ITR and is not above it
+    assert (s.itr_of_mean_acc <= s.itr_bits + 1e-12).all()
+    assert "ITR of mean acc." in (tmp_path / "out" / "report.md").read_text()
     for f in ("per_subject.csv", "summary.csv", "curve.csv", "report.md", "typing_cost.png"):
         assert (tmp_path / "out" / f).exists()

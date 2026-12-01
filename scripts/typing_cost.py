@@ -81,6 +81,7 @@ def main(argv=None):
         for col in ("itr_bits", "bits_per_min", "actions_per_char", "chars_per_min"):
             lo, hi = mean_ci(g[col].values)
             r.update({col: g[col].mean(), f"{col}_lo": lo, f"{col}_hi": hi})
+        r["itr_of_mean_acc"] = float(wolpaw_itr(g.acc.mean(), 2))  # lower than the mean ITR
         rows.append(r)
     summ = pd.DataFrame(rows)
     grid = np.round(np.arange(0.5, 1.0001, 0.01), 2)
@@ -104,15 +105,18 @@ def main(argv=None):
         f"Layout `{a.layout}`, characters weighted {'by ' + a.text if a.text else 'uniformly'}, "
         f"{a.t_action:g} s per action, blink detection {a.p_blink:g}. Error-free decoder: "
         f"{curve.actions_per_char.iloc[-1]:.2f} actions, {ideal:.2f} characters per minute. "
-        "Assumptions: src/eval/typing_cost.py. Means over subjects, 95% bootstrap CI.\n",
-        "| dataset | condition | N | accuracy | ITR bit/decision | bit/min | actions/char "
-        "| chars/min |",
-        "|---|---|---|---|---|---|---|---|",
+        "Assumptions: src/eval/typing_cost.py. Means over subjects, 95% CI (t interval below "
+        "30 subjects). Mean ITR is above the ITR of the mean accuracy (convex, cut at zero at "
+        "chance), so both are given.\n",
+        "| dataset | condition | N | accuracy | ITR bit/decision | ITR of mean acc. | bit/min "
+        "| actions/char | chars/min |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for _, r in summ.iterrows():
         L.append(
             f"| {r.dataset} | {r.condition} | {r.n_subjects} | {100 * r.acc:.1f} | "
-            f"{r.itr_bits:.3f} [{r.itr_bits_lo:.3f}, {r.itr_bits_hi:.3f}] | {r.bits_per_min:.2f} | "
+            f"{r.itr_bits:.3f} [{r.itr_bits_lo:.3f}, {r.itr_bits_hi:.3f}] | "
+            f"{r.itr_of_mean_acc:.3f} | {r.bits_per_min:.2f} | "
             f"{r.actions_per_char:.2f} "
             f"[{r.actions_per_char_lo:.2f}, {r.actions_per_char_hi:.2f}] | "
             f"{r.chars_per_min:.2f} [{r.chars_per_min_lo:.2f}, {r.chars_per_min_hi:.2f}] |"

@@ -6,11 +6,12 @@ Every number in one place: what data, which split, which settings. Numbers are f
 
 * **Data:** PhysioNet EEGMMIDB, 160 Hz. *Imagery (MI)* = runs R04, R08, R12 (left vs right fist). *Executed movement (MM)* = runs R03, R07, R11. N = 106 subjects after the standard exclusions (105 in the first benchmark, which also drops subject 089).
 * **Split (N-LNSO):** by subject, 5 outer folds of ~21 test subjects; each subject is a test subject exactly once, scored by a model that never saw it. ~15% of the training subjects select the best epoch. 3 seeds, averaged per subject.
+* **Status:** all numbers on this page are exploratory: window, band and channels were chosen after looking at PhysioNet folds. Confirmatory results come only from runs of the frozen configuration (`paper-frozen-*` git tag, README "Reproduce").
 * **Metric:** accuracy on unseen subjects, mean over subjects, **[95% bootstrap CI over subjects]**. Chance for left vs right = 50%.
 * **Normalization:** per subject, label-free. `zscore` = per subject and channel z-score, `EA` = Euclidean alignment, `EMS` = exponential moving standardization, `none`.
 * **Models:** `EEGNet`, `Shallow` (ShallowConvNet), `Deep`, `CSP+LDA`, `TS+LR` (Tangent Space + logistic regression), `EEGNet-Transformer`.
 
-## 1. The old ~84%: it reproduces, and it is mostly eyes (MI, N = 106)
+## 1. The old ~84%: it reproduces, most likely mostly from the eyes (MI, N = 106)
 
 | Experiment | Channels | Band (Hz) | Window (s) | Model + norm | Accuracy | Section |
 |---|---|---|---|---|---|---|
@@ -26,7 +27,7 @@ Every number in one place: what data, which split, which settings. Numbers are f
 | F7-F8 difference, 8 averages | F7, F8 | 0.5-4 | 0-4 | LDA | 77.4 [75.1, 79.7] | 3.6 |
 | motor channels after eye regression | 21 motor, 6 frontal regressed out | 0.5-45 | 0-4 | EEGNet zscore | 69.7 [67.6, 71.8] | 3.6 |
 
-Reading: a pair of frontal channels below 4 Hz, with no motor cortex at all, gives 81%. The eye and gaze signal explains most of the old 84%; removing it per subject by regression drops motor-channel accuracy from ~81% to ~69%. Evidence is circumstantial: the dataset has no EOG channel and the target appears on the left or right of the screen.
+Reading: a pair of frontal channels below 4 Hz, with no motor cortex at all, gives 81%. The most likely source of most of the old 84% is the eye and gaze signal; regressing the frontal channels out per subject drops motor-channel accuracy from ~81% to ~69%. Evidence is circumstantial: the dataset has no EOG channel, the target appears on the left or right of the screen, and F7/F8 also record frontal EEG and slow cortical potentials, so the regression may remove some brain signal too. A natural control (same subjects, target at the top or bottom in runs 6/10/14, `scripts/run_hands_feet_control.py`) is prepared but not run yet.
 
 ## 2. Honest motor imagery after eye regression (MI, N = 106)
 

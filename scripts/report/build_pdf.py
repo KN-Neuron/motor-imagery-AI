@@ -219,7 +219,7 @@ P(
     "wycieku ocznego (klasyfikator na samym EOG), ablacje EOG, pasma i normalizacji, klasyfikacja binarna i pełna, "
     "statystyka na poziomie osoby, ITR i koszt pisania w spellerze BrainBoard. "
     f"Testy: {n_tests} przechodzi (dane syntetyczne), lint bez nowych błędów.<br/>"
-    "2. Na prawdziwych danych mamy: dawne wyniki PhysioNet (84% to głównie oko, uczciwe MI około 66,6%), "
+    "2. Na prawdziwych danych mamy: dawne wyniki PhysioNet (84% najpewniej głównie z oka, dowody pośrednie; uczciwe MI około 66,6%), "
     "wyniki cross-subject CSP+LDA i TS+LR na trzech zbiorach, EEGNet z regresją EOG i bez na 2a/2b oraz "
     "nowy podgląd metod klasycznych (sesje, EOG-only, normalizacja, 4 klasy), policzony do tego raportu.<br/>"
     "3. Na serwer czeka macierz 38 runów <font name='DVM'>run_unified</font> + kontrola EOG + porównania i koszt "
@@ -264,8 +264,11 @@ P(
 P("1.1 Skąd się wzięło 84% i co z niego zostało (PhysioNet, N = 106)", H2)
 P(
     "Pierwotny pipeline (<font name='DVM'>train.py</font>, podział po osobach 60/20/10/10) dawał 84,3% na holdoucie. "
-    "Pod ścisłym protokołem N-LNSO wynik się powtarza (83,5%), ale prawie cały pochodzi z sygnału oka: same kanały "
-    "F7 i F8 poniżej 4 Hz dają 81,3%. Po regresji kanałów czołowych, w paśmie 7-30 Hz i oknie 0,5-4 s zostaje "
+    "Pod ścisłym protokołem N-LNSO wynik się powtarza (83,5%), ale dowody pośrednie wskazują, że w większości "
+    "pochodzi z sygnału oka: same kanały F7 i F8 poniżej 4 Hz dają 81,3%. Zbiór nie ma kanałów EOG, a F7 i F8 "
+    "rejestrują też czołowe EEG i wolne potencjały korowe, więc to najbardziej prawdopodobne wyjaśnienie, nie "
+    "dowód. Kontrola naturalna (te same osoby, cel u góry lub u dołu ekranu w runach 6, 10, 14) jest "
+    "przygotowana, jeszcze nie policzona. Po regresji kanałów czołowych, w paśmie 7-30 Hz i oknie 0,5-4 s zostaje "
     "66,6%. Replikacja opublikowanego CNN-GRU spada przy podziale po osobach do poziomu losowego."
 )
 fig(

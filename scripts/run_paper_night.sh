@@ -31,6 +31,9 @@
 #                PROFILE=lean: seeds 0-2, no Shallow, normalization ablation with classical models plus
 #                EEGNet only in LOSO 2a/2b (about a quarter of the full cost).
 #                DETERMINISTIC=1: reproducible GPU training (cuDNN/cuBLAS deterministic, slower).
+#                ALLOW_UNFROZEN=1: run the full matrix although HEAD has no paper-frozen-* tag or the
+#                code is modified (the default refuses: the configuration is frozen before confirmatory runs,
+#                README "Reproduce"); SMOKE and DRY_RUN never need the tag.
 #                PATIENCE=10 (early stopping), WEIGHT_DECAY=1e-4 (L2) for deep models; empty = off.
 #                JOBS=N: run the training steps N at a time (one GPU is shared; see scripts/run_queue.py);
 #                data are cached first, comparisons run after all training steps.
@@ -112,6 +115,15 @@ unified() {  # unified <run-name> <config-name> <run_unified args...>
 if [ -z "$DRY_RUN" ]; then
   mkdir -p "$ROOT/logs" "$ROOT/env"
   [ -f .venv/bin/activate ] && source .venv/bin/activate
+  # confirmatory runs only from a frozen configuration: a paper-frozen-* tag on HEAD, no modified code
+  FROZEN=$(git tag --points-at HEAD --list 'paper-frozen*' | head -n 1)
+  if [ -z "$SMOKE" ] && [ -z "$ALLOW_UNFROZEN" ]; then
+    if [ -z "$FROZEN" ] || [ -n "$(git status --porcelain --untracked-files=no -- src scripts configs)" ]; then
+      echo "##### configuration not frozen: tag HEAD (git tag -a paper-frozen-v1) with clean src, scripts,"
+      echo "##### configs, or set ALLOW_UNFROZEN=1 and mark the results exploratory"
+      exit 1
+    fi
+  fi
   # without MNE_DATA, MOABB would download BNCI into its default location and set MNE_DATA in ~/.mne:
   # never start a long run that way (also not with SKIP_PREFLIGHT)
   [ -n "$MNE_DATA" ] || { echo "##### MNE_DATA is not set: point it to the BNCI files (make paper-fetch)"; exit 1; }
@@ -119,7 +131,7 @@ if [ -z "$DRY_RUN" ]; then
     # shellcheck disable=SC2086
     python scripts/fetch_data.py --check "${DD[@]}" || { echo "##### PREFLIGHT FAILED (see above)"; exit 1; }
   fi
-  { git rev-parse HEAD; git status --porcelain; } > "$ROOT/env/git.txt"
+  { git rev-parse HEAD; echo "frozen tag: ${FROZEN:-none}"; git status --porcelain; } > "$ROOT/env/git.txt"
   python -m pip freeze --all > "$ROOT/env/pip_freeze.txt" 2>&1
   python -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), \
 'mps', torch.backends.mps.is_available())" | tee "$ROOT/env/torch.txt"

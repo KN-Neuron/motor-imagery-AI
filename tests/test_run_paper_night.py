@@ -15,6 +15,19 @@ def _dry(tmp_path, **env):
     return [shlex.split(line) for line in r.stdout.splitlines() if line.startswith("python ")]
 
 
+def test_full_run_refuses_an_unfrozen_configuration(tmp_path):
+    e = {k: v for k, v in os.environ.items()
+         if k not in ("DRY_RUN", "SMOKE", "ALLOW_UNFROZEN", "MNE_DATA")}
+    e["ROOT"] = str(tmp_path / "paper")
+    r = subprocess.run(["bash", "scripts/run_paper_night.sh"], capture_output=True, text=True,
+                       env=e)
+    assert r.returncode == 1          # stops before any computation (no tag, or no MNE_DATA)
+    tagged = subprocess.run(["git", "tag", "--points-at", "HEAD", "--list", "paper-frozen*"],
+                            capture_output=True, text=True).stdout.strip()
+    assert tagged or "configuration not frozen" in r.stdout
+    assert not (tmp_path / "paper" / "env" / "git.txt").exists()
+
+
 def _opt(cmd, name):
     i = cmd.index(name)
     out = []

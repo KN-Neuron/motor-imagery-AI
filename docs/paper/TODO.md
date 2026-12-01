@@ -22,7 +22,7 @@ Zrobione w kodzie: protokół within-subject między sesjami, kontrola EOG-only 
 - Braki tam: `data/language/*.json` (bigramy, słowa) są w `.gitignore`, a skryptu, który je liczy, nie ma
   w repo; GA działa na jednym akapicie i bez polskich znaków, więc układ jest dopasowany do tego tekstu.
 - Domyślny model klawiatury (`data/model/final_best.pth`) to binarny EEGNet z PhysioNet, 64 kanały, 160 Hz:
-  najpewniej konfiguracja z ~84%, którą to repo pokazało jako głównie sygnał oka (README, wiersz 2-3).
+  najpewniej konfiguracja z ~84%, którą to repo wskazało (dowody pośrednie) jako najpewniej głównie sygnał oka (README, wiersz 2-3).
 
 Wnioski dla papera:
 

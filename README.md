@@ -26,7 +26,7 @@ All numbers are accuracy on unseen subjects (N = 106), mean over subjects with a
 | Question | Result |
 |---|---|
 | Does the original ~84% reproduce? | Yes, 83.5% (64 channels, 0.5 to 45 Hz). |
-| Where does it come from? | Mostly eye and gaze signal, not motor imagery. Frontal channels F7/F8 below 4 Hz alone give 81.3% (EEGNet). An LDA on F7 and F8 alone gives 77.4%. The cue appears on the left or right of the screen and the dataset has no EOG channel. This evidence is circumstantial. |
+| Where does it come from? | Most likely eye and gaze signal rather than motor imagery. Frontal channels F7/F8 below 4 Hz alone give 81.3% (EEGNet). An LDA on F7 and F8 alone gives 77.4%. The cue appears on the left or right of the screen. The evidence is circumstantial: the dataset has no EOG channel, and F7/F8 also record frontal EEG and slow cortical potentials. |
 | Honest motor imagery accuracy? | **66.6% [64.2, 69.1]** (EEGNet, 21 motor channels, frontal channels regressed out per subject, 7 to 30 Hz, 0.5 to 4 s). 68.8% if the first 0.5 s after the cue is included. |
 | Does executed movement do better? | Only with covariance methods: 69.8% [67.0, 72.4] (Tangent Space + LR) vs 64.5% for imagery. EEGNet does not improve (64.7%). |
 | Does hyperparameter tuning help? | No. Nested tuning gives 66.4% vs 66.6% for EEGNet (40 of 288 grid combinations) and changes the other models by -0.2 to +1.2 pp. |
@@ -86,6 +86,8 @@ make paper-smoke MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb      # tests + whole
 make paper MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb            # full matrix, seeds 0-4 (run in tmux or with nohup)
 ```
 
+Before the full run, freeze the configuration: commit, then `git tag -a paper-frozen-v1 -m "configuration fixed before confirmatory runs"` and push the tag. `make paper` refuses to start without a `paper-frozen-*` tag on HEAD or with modified code in `src`, `scripts`, `configs` (`ALLOW_UNFROZEN=1` overrides; such results are exploratory), and the tag is saved in `run_meta.json` and `env/git.txt`. Window, band and channels were chosen on PhysioNet folds and classical models on 2a/2b were previewed (`results/preview`), so PhysioNet and the classical 2a/2b numbers are exploratory; confirmatory are only results of the frozen configuration not seen before the tag.
+
 On one GPU, `JOBS=6 make paper ...` trains six runs at a time (small models leave the card mostly idle; data are cached first, comparisons run afterwards, see `scripts/run_queue.py`), and `PROFILE=lean` keeps seeds 0-2, drops Shallow and runs the normalization ablation with classical models plus EEGNet in LOSO 2a/2b only. Deep models use early stopping (`PATIENCE=10`, best epoch restored) and L2 weight decay (`WEIGHT_DECAY=1e-4`); with `--resume` every finished (fold, seed) is saved, so a crash loses at most one training. `make paper-check` only checks versions and files (no network); the night script runs the same check before starting and stops if anything is missing (`SKIP_PREFLIGHT=1` to override). `make paper-dry` prints every command. A subset: `PHASES="session eog compare" SEEDS=0 DEVICE=mps bash scripts/run_paper_night.sh`. On GPU, install the CUDA build of the pinned torch version before `make paper-env`.
 
 Everything lands in `results/paper/` (one directory per run, `logs/`, `status.tsv`, `env/`). Every run uses `--resume`, so after a crash the same command continues from the last finished (pipeline, dataset). Each run directory holds `per_subject.csv` (with `subject_uid`), `per_trial.csv`, `summary.csv`, `run.log` and `run_meta.json` (git commit, package versions, preprocessing code hash, all settings).
@@ -115,7 +117,7 @@ Only `--mode session` numbers may be compared with the competition or with withi
 
 ## The 4-way pipeline (`train.py`)
 
-The first version of the project, designed before the study above, and methodologically sound: subjects are split **before any preprocessing** into TRAIN 60% / VAL 20% / DEV 10% / HOLDOUT 10%. VAL selects the checkpoint (early stopping), DEV compares models and preprocessing, grid searches use GroupKFold on TRAIN+VAL subjects only, and the HOLDOUT is evaluated once at the end. There is no leakage between subjects. Its holdout result (84.3%, mean of 5 seeds) is the number that started the study, and it reproduced (83.5%) under the N-LNSO protocol. It was the right design for the question as it was then posed; what the study found is a property of the data (eye and gaze signal), not a flaw of the pipeline.
+The first version of the project, designed before the study above, and methodologically sound: subjects are split **before any preprocessing** into TRAIN 60% / VAL 20% / DEV 10% / HOLDOUT 10%. VAL selects the checkpoint (early stopping), DEV compares models and preprocessing, grid searches use GroupKFold on TRAIN+VAL subjects only, and the HOLDOUT is evaluated once at the end. There is no leakage between subjects. Its holdout result (84.3%, mean of 5 seeds) is the number that started the study, and it reproduced (83.5%) under the N-LNSO protocol. It was the right design for the question as it was then posed; what the study found is a property of the data (most likely eye and gaze signal), not a flaw of the pipeline.
 
 N-LNSO keeps the same principles and changes one thing: instead of a single holdout of ~10 subjects (noisy), five rotating test folds of ~21 subjects, so every subject is tested once and the CIs are over all 106. A 4-way run with a larger holdout (e.g. 20 subjects) is a reasonable alternative when a single final number is wanted.
 
@@ -211,7 +213,7 @@ notebooks/        exploratory notebooks (see notebooks/README.md)
 
 ## Limitations
 
-* EEGMMIDB has no EOG channel and no fixation instruction, so the eye explanation of the old 84% cannot be separated from slow motor potentials below 4 Hz on this data. A dedicated protocol (central cue, fixation, recorded EOG) is the planned next step.
+* EEGMMIDB has no EOG channel and no fixation instruction, so the eye explanation of the old 84% cannot be separated from frontal EEG and slow cortical potentials below 4 Hz on this data. A natural control within the same dataset (runs 6/10/14, target at the top or bottom, `scripts/run_hands_feet_control.py`) is prepared but not run yet. A dedicated protocol (central cue, fixation, recorded EOG) is the planned next step.
 * Own BrainAccess recordings are too short (one subject, minutes) for any conclusion; the BrainAccess code is prepared for larger data and untested on real recordings.
 * `train.py` was not re-run end to end after the refactoring; the numbers in this README come from `src/eval/` (N-LNSO), apart from its original 84.3% holdout result.
 
