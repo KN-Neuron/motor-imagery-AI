@@ -60,6 +60,49 @@ def paired_wilcoxon(a, b) -> dict:
     return {"mean_diff": float(d.mean()), "p": float(res.pvalue), "diff_ci": bootstrap_ci(d)}
 
 
+def n_correct_for_test(n_correct_mean) -> np.ndarray:
+    """
+    Integer correct count for the per-subject binomial test when ``n_correct`` is a mean over seeds.
+    Rule: round DOWN, so a fractional correct trial never counts in the subject's favour (the test
+    stays conservative). ``make_report.py`` keeps its own historical rounding.
+    """
+    return np.floor(np.asarray(n_correct_mean, float) + 1e-9).astype(int)
+
+
+def rank_biserial_paired(a, b) -> float:
+    """
+    Matched-pairs rank-biserial correlation, the effect size of the Wilcoxon signed-rank test:
+    (sum of ranks of positive differences - sum for negative) / total rank sum, zero differences
+    dropped (Kerby 2014, Comprehensive Psychology 3, 11.IT.3.1, doi:10.2466/11.IT.3.1).
+    Range -1..1; positive: a > b.
+    """
+    d = np.asarray(a, float) - np.asarray(b, float)
+    d = d[~np.isclose(d, 0)]
+    if not len(d):
+        return 0.0
+    r = stats.rankdata(np.abs(d))
+    return float((r[d > 0].sum() - r[d < 0].sum()) / r.sum())
+
+
+def above_chance(acc, chance: float = 0.5) -> dict:
+    """Group-level test that subject accuracies exceed ``chance``: one-sided signed-rank."""
+    acc = np.asarray(acc, float)
+    if np.allclose(acc, chance):
+        return {"median": float(np.median(acc)), "p": 1.0}
+    res = stats.wilcoxon(acc - chance, alternative="greater")
+    return {"median": float(np.median(acc)), "p": float(res.pvalue)}
+
+
+def friedman(wide) -> dict:
+    """Friedman test over the columns (conditions) of a subjects x conditions table without NaN."""
+    cols = [np.asarray(wide[c], float) for c in wide.columns]
+    if len(cols) < 3:
+        raise ValueError("Friedman needs at least 3 conditions")
+    res = stats.friedmanchisquare(*cols)
+    return {"n_subjects": len(cols[0]), "k": len(cols), "chi2": float(res.statistic),
+            "p": float(res.pvalue)}
+
+
 def holm(pvals: dict[str, float]) -> dict[str, float]:
     """Holm-Bonferroni adjusted p-values."""
     items = sorted(pvals.items(), key=lambda kv: kv[1])

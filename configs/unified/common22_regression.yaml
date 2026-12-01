@@ -12,3 +12,8 @@ dataset:
   tmax: 4.0
   normalization: zscore_subject_channel
   reject_artifacts: false
+# PhysioNet has no EOG channels: regression on the frontal proxy channels instead (run_unified.py
+# applies these per dataset, so physionet and bci_iv_2a can run in one call).
+dataset_overrides:
+  physionet:
+    eog: regression_proxy

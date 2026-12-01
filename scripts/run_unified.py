@@ -4,7 +4,13 @@
         --config configs/unified/bipolar3_highpass.yaml --data-dir ~/documents/datasets/eegmmidb \
         --mode within --pipelines csp_lda ts_lr eegnet --out results/unified/within_bipolar3_highpass
 
-Modes: within (existing run_nlnso per dataset), cross (--train-dataset -> --test-dataset), pooled.
+Modes: within (existing run_nlnso per dataset), cross (--train-dataset -> --test-dataset), pooled,
+session (within subject, train sessions -> test sessions, BCI IV competition split; the only mode
+whose numbers may be compared with the competition).
+
+Optional config sections (absent = old behaviour):
+    dataset_overrides: {physionet: {eog: regression_proxy}}   # per-dataset changes of `dataset`
+    evaluation: {session_split: {bci_iv_2a: {train: [T], test: [E]}}}
 """
 import argparse
 import warnings
@@ -29,6 +35,9 @@ from src.datasets import DatasetConfig, load_dataset  # noqa: E402
 from src.datasets.contract import UnifiedData  # noqa: E402
 from src.eval.nlnso import run_nlnso  # noqa: E402
 from src.eval.pipelines import make_registry  # noqa: E402
+from src.eval.provenance import code_hash, provenance  # noqa: E402
+from src.eval.resume import cfg_hash, run_or_load  # noqa: E402
+from src.eval.sessions import parse_session_split, run_cross_session  # noqa: E402
 from src.eval.stats import bootstrap_ci  # noqa: E402
 from src.eval.unified import run_unified  # noqa: E402
 from src.logging_ui import banner, effective_source, set_data_source, setup_logging, table  # noqa: E402
@@ -36,8 +45,17 @@ from src.logging_ui import banner, effective_source, set_data_source, setup_logg
 os.environ.setdefault("TQDM_DISABLE", "1")   # the old loaders draw progress bars; we log instead
 mne.set_log_level("WARNING")
 log = logging.getLogger("run_unified")
+
+
+def dataset_cfg_for(name: str, base: dict, overrides: dict | None) -> dict:
+    """``base`` with the config's ``dataset_overrides[name]`` applied (e.g. eog per dataset)."""
+    return dict(base, **((overrides or {}).get(name) or {}))
+
+
 def cached_load(name: str, ds_cfg: dict, cache_dir: Path, refresh: bool = False) -> UnifiedData:
-    key = hashlib.md5(json.dumps([name, ds_cfg], sort_keys=True, default=str).encode()).hexdigest()[:10]
+    # the preprocessing code hash is part of the key: a code change never reuses stale epochs
+    key = hashlib.md5(json.dumps([name, ds_cfg, code_hash()], sort_keys=True,
+                                 default=str).encode()).hexdigest()[:10]
     f = cache_dir / f"{name}_{key}.pkl"
     if f.exists() and not refresh:
         cached = pickle.loads(f.read_bytes())
@@ -66,11 +84,20 @@ def main(argv=None):
     ap.add_argument("--config", default="configs/unified/bipolar3_highpass.yaml")
     ap.add_argument("--data-dir", default=None, help="PhysioNet EDF directory")
     ap.add_argument("--datasets", nargs="+", default=["physionet", "bci_iv_2a", "bci_iv_2b"])
-    ap.add_argument("--mode", choices=["within", "cross", "pooled"], default="within")
+    ap.add_argument("--mode", choices=["within", "cross", "pooled", "session"], default="within")
     ap.add_argument("--train-dataset"), ap.add_argument("--test-dataset")
     ap.add_argument("--pipelines", nargs="+", default=["csp_lda", "ts_lr"])
     ap.add_argument("--montage"), ap.add_argument("--eog")
-    ap.add_argument("--n-outer", type=int, default=5)
+    ap.add_argument("--n-outer", type=int, default=5, help="outer folds; 0 = leave-one-subject-out")
+    ap.add_argument("--val-frac", type=float, default=0.15,
+                    help="validation share: training subjects, or trials in --mode session")
+    ap.add_argument("--min-val-subjects", type=int, default=1)
+    ap.add_argument("--stratify", action="store_true", help="pooled: folds balanced by dataset")
+    ap.add_argument("--train-trials-per-subject", type=int, default=None,
+                    help="cross-subject modes: cap training trials per subject (class-balanced)")
+    ap.add_argument("--device", default=None, help="torch device (cuda, mps, cpu); default: cuda/cpu")
+    ap.add_argument("--resume", action="store_true",
+                    help="reuse (pipeline, dataset) parts saved in OUT/parts by an earlier run")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0])
     ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--log-every", type=int, default=5, help="log EEGNet-style training progress every N epochs (0 = off)")
@@ -80,8 +107,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     with open(a.config) as fh:
-        ds_cfg = dict(yaml.safe_load(fh)["dataset"], data_dir=a.data_dir)
+        full_cfg = yaml.safe_load(fh)
+    ds_cfg = dict(full_cfg["dataset"], data_dir=a.data_dir)
     ds_cfg.update({k: v for k, v in (("montage", a.montage), ("eog", a.eog)) if v})
+    overrides = full_cfg.get("dataset_overrides") or {}
+    session_split = parse_session_split((full_cfg.get("evaluation") or {}).get("session_split"))
     out = Path(a.out)
     setup_logging(out)
     t_start = time.time()
@@ -89,12 +119,15 @@ def main(argv=None):
     log.info("config file: %s", a.config)
     for k, v in ds_cfg.items():
         log.info("  dataset.%-18s %s", k, v)
+    for n, o in overrides.items():
+        log.info("  dataset_overrides.%s: %s", n, o)
     log.info("  eval: n_outer=%d seeds=%s epochs=%d (EEGNet etc.); BNCI files from MNE_DATA=%s", a.n_outer,
              a.seeds, a.epochs, os.environ.get("MNE_DATA", "(MOABB default)"))
     expected = effective_source("real")
     set_data_source(expected)
     banner("1/3 LOADING DATA (reference -> EOG removal -> montage -> band-pass -> resample -> epochs -> normalize)")
-    data = {n: cached_load(n, ds_cfg, Path(a.cache_dir), a.refresh) for n in a.datasets}
+    cfgs = {n: dataset_cfg_for(n, ds_cfg, overrides) for n in a.datasets}
+    data = {n: cached_load(n, cfgs[n], Path(a.cache_dir), a.refresh) for n in a.datasets}
     sources = {d.info["data_source"] for d in data.values()}
     actual = sources.pop() if len(sources) == 1 else "unknown"
     if actual != expected:
@@ -110,19 +143,52 @@ def main(argv=None):
     for n, d in data.items():
         log.info("origin [%s]: %s%s", n, (d.info["origins"] or ["-"])[0],
                  f" (+{len(d.info['origins']) - 1} more)" if len(d.info["origins"]) > 1 else "")
-    reg = make_registry(epochs=a.epochs, log_every=a.log_every)
-    banner("3/3 EVALUATION (subject-wise folds; test subjects never seen in training or model selection)")
+    reg = make_registry(epochs=a.epochs, log_every=a.log_every, device=a.device)
+    banner("3/3 EVALUATION (subject-wise folds; test subjects never seen in training or model "
+           "selection)" if a.mode != "session" else
+           "3/3 EVALUATION (within subject: train sessions -> test sessions, test session never in "
+           "fit)")
     log_ = log.info
+    hashed_args = {k: v for k, v in vars(a).items() if k not in ("out", "resume", "refresh")}
+    run_hash = cfg_hash(dict(args=hashed_args,
+                             cfgs=cfgs, overrides=overrides, session_split=session_split,
+                             code=code_hash(("src",))))
+
+    def unit(label: str, fn):
+        """One (pipeline, dataset) result; --resume loads a finished part instead of rerunning."""
+        return run_or_load(out, label, run_hash, fn, log=log_) if a.resume else fn()
+
+    def within(p, n, d):
+        codes, uniq = pd.factorize(d.meta.subject_uid)       # run_nlnso wants int subject ids
+        n_outer = a.n_outer if 0 < a.n_outer < len(uniq) else len(uniq)
+        log.info("-> %s on %s: %d subjects, %d trials, %d folds", p, n, len(uniq), len(d.y),
+                 n_outer)
+        per, tr = run_nlnso(d.X, d.y, codes, reg[p], f"{p}|{n}", n_outer=n_outer,
+                            seeds=tuple(a.seeds), val_frac=a.val_frac, min_val=a.min_val_subjects, log=log_)
+        # codes are run-local; subject_uid makes runs pairable
+        per["subject_uid"], tr["subject_uid"] = uniq[per.subject], uniq[tr.subject]
+        return per, tr
+
+    def session(p, n, d):
+        train_s, test_s = session_split[n]
+        log.info("-> %s on %s: sessions %s -> %s, %d subjects", p, n, list(train_s), list(test_s),
+                 d.meta.subject_uid.nunique())
+        per, tr = run_cross_session(d, reg[p], f"{p}|{n}", train_s, test_s, seeds=tuple(a.seeds),
+                                    val_frac=a.val_frac, log=log_)
+        per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
+        return per, tr
+
     pers, trials = [], []
     for p in a.pipelines:
-        if a.mode == "within":
+        if a.mode in ("within", "session"):
             for n, d in data.items():
-                codes, uniq = pd.factorize(d.meta.subject_uid)       # run_nlnso wants int subject ids
-                log.info("-> %s on %s: %d subjects, %d trials, %d folds", p, n, len(uniq), len(d.y),
-                         min(a.n_outer, len(uniq)))
+                if a.mode == "session" and n not in session_split:
+                    log.warning("%s has no session split (one session per subject); skipped in "
+                                "--mode session", n)
+                    continue
                 t1 = time.time()
-                per, tr = run_nlnso(d.X, d.y, codes, reg[p], f"{p}|{n}", n_outer=min(a.n_outer, len(uniq)),
-                                    seeds=tuple(a.seeds), log=log_)
+                fn = within if a.mode == "within" else session
+                per, tr = unit(f"{p}|{n}", lambda: fn(p, n, d))
                 per["dataset"] = tr["dataset"] = n
                 log.info("<- %s on %s: mean accuracy %.1f%% over %d subjects (%.0f s)", p, n,
                          100 * per.acc.mean(), len(per), time.time() - t1)
@@ -133,20 +199,37 @@ def main(argv=None):
                                  pd.concat([d.meta for d in data.values()], ignore_index=True),
                                  dict(next(iter(data.values())).info))
             kw = dict(train_dataset=a.train_dataset, test_dataset=a.test_dataset) if a.mode == "cross" else {}
-            per, tr = run_unified(pooled, a.mode, reg[p], p, seeds=tuple(a.seeds), n_outer=a.n_outer, log=log_, **kw)
+            if a.mode == "pooled":
+                kw["stratify"] = a.stratify
+
+            def cross_subject():
+                return run_unified(pooled, a.mode, reg[p], p, seeds=tuple(a.seeds),
+                                   n_outer=a.n_outer, val_frac=a.val_frac, min_val=a.min_val_subjects,
+                                   max_train_trials_per_subject=a.train_trials_per_subject, log=log_,
+                                   **kw)
+            per, tr = unit(f"{p}|{a.mode}", cross_subject)
             per["dataset"] = per.subject.str.split(":").str[0]
             tr["dataset"] = tr.subject.str.split(":").str[0]
+            per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
             pers.append(per), trials.append(tr)
+        # partial results after every pipeline, so an interrupted run keeps what finished
+        pd.concat(pers, ignore_index=True).to_csv(out / "per_subject.partial.csv", index=False)
     per, tr = pd.concat(pers, ignore_index=True), pd.concat(trials, ignore_index=True)
     per.to_csv(out / "per_subject.csv", index=False), tr.to_csv(out / "per_trial.csv", index=False)
+    (out / "per_subject.partial.csv").unlink(missing_ok=True)
     per["pipeline"] = per.pipeline.str.split("|").str[0]
     summ = summarize(per, ["pipeline", "dataset"])
     summ.to_csv(out / "summary.csv", index=False)
-    (out / "run_meta.json").write_text(json.dumps(dict(args=vars(a), dataset_cfg=ds_cfg, data_source=actual,
-                                                       info={n: d.info for n, d in data.items()}),
-                                                  indent=2, default=str))
-    banner("RESULT", subtitle=f"accuracy on unseen subjects, mean over subjects, 95% bootstrap CI | total {time.time() - t_start:.0f} s")
-    table(summ, "Accuracy on unseen subjects (%)")
+    meta = dict(args=vars(a), dataset_cfg=ds_cfg, data_source=actual, dataset_overrides=overrides,
+                dataset_cfgs=cfgs, session_split=session_split if a.mode == "session" else None,
+                protocol=a.mode, run_hash=run_hash, provenance=provenance(),
+                info={n: d.info for n, d in data.items()})
+    (out / "run_meta.json").write_text(json.dumps(meta, indent=2, default=str))
+    what = ("accuracy on unseen sessions of the same subject" if a.mode == "session"
+            else "accuracy on unseen subjects")
+    banner("RESULT", subtitle=f"{what}, mean over subjects, 95% bootstrap CI | "
+                              f"total {time.time() - t_start:.0f} s")
+    table(summ, f"{what[0].upper()}{what[1:]} (%)")
     log.info("files: %s/{per_subject,per_trial,summary}.csv, run_meta.json, run.log", out)
 
 

@@ -70,5 +70,10 @@ def make_record(dataset: str, subject: int = 1, session: str = "0", n_trials: in
                      origin=f"synthetic generator ({dataset}, seed={seed + subject})")
 
 
-def adapter_for(dataset: str, subjects=(1, 2), **kw):
-    return lambda cfg: [make_record(dataset, s, **kw) for s in subjects]
+def adapter_for(dataset: str, subjects=(1, 2), sessions=None, **kw):
+    """``sessions``, e.g. ("T", "E"): one record per (subject, session), each with its own noise."""
+    if sessions is None:
+        return lambda cfg: [make_record(dataset, s, **kw) for s in subjects]
+    seed = kw.pop("seed", 0)
+    return lambda cfg: [make_record(dataset, s, session=str(ses), seed=seed + 100 * i, **kw)
+                        for s in subjects for i, ses in enumerate(sessions)]

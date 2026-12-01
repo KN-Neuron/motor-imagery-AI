@@ -146,6 +146,8 @@ def deep(**kw):
 class SklearnPipeline:
     """CSP+LDA or tangent space + LR. Validation data is unused (no checkpoints)."""
 
+    uses_val = False
+
     def __init__(self, kind: str, seed: int = 0, n_components: int = 6, C: float = 1.0):
         self.kind, self.seed, self.n_components, self.C = kind, seed, n_components, C
 
@@ -175,6 +177,8 @@ class HeogLDA:
     """Horizontal-EOG proxy: (ch0 - ch1) averaged in ``n_bins`` time bins -> shrinkage LDA.
     Meant for X restricted to [F7, F8]."""
 
+    uses_val = False
+
     def __init__(self, n_bins: int = 8, seed: int = 0):
         self.n_bins = n_bins
 
@@ -202,5 +206,8 @@ def make_registry(epochs: int = 50, device=None, log_every: int = 0) -> dict:
         "deep": deep(**kw),
         "csp_lda": lambda seed: SklearnPipeline("csp_lda", seed),
         "ts_lr": lambda seed: SklearnPipeline("ts_lr", seed),
+        # fewer CSP filters: 2 for 3-channel montages (bipolar3), 4 for common22 (docs/datasets.md)
+        "csp_lda_k2": lambda seed: SklearnPipeline("csp_lda", seed, n_components=2),
+        "csp_lda_k4": lambda seed: SklearnPipeline("csp_lda", seed, n_components=4),
         "heog_lda": lambda seed: HeogLDA(seed=seed),
     }

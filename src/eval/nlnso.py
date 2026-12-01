@@ -18,16 +18,21 @@ import pandas as pd
 
 
 def nlnso_splits(
-    subjects, n_outer: int = 5, val_frac: float = 0.15, seed: int = 0,
+    subjects, n_outer: int = 5, val_frac: float = 0.15, seed: int = 0, min_val: int = 1,
 ) -> Iterator[tuple[int, np.ndarray, np.ndarray, np.ndarray]]:
-    """Yield (fold, train_subjects, val_subjects, test_subjects), all disjoint."""
+    """Yield (fold, train_subjects, val_subjects, test_subjects), all disjoint.
+    ``n_outer=0`` (or >= number of subjects) is leave-one-subject-out. ``min_val``: lower bound on
+    the number of validation subjects (default 1 keeps the historical splits)."""
     uniq = np.array(sorted(set(subjects)))
     rng = np.random.RandomState(seed)
     perm = rng.permutation(uniq)
-    folds = np.array_split(perm, n_outer)
+    folds = np.array_split(perm, n_outer if 0 < n_outer < len(uniq) else len(uniq))
     for k, test in enumerate(folds):
         rest = np.array([s for s in perm if s not in set(test)])
-        n_val = max(1, int(round(len(rest) * val_frac)))
+        n_val = max(min_val, int(round(len(rest) * val_frac)))
+        if n_val >= len(rest):
+            raise ValueError(f"{n_val} validation subjects leave no training subject "
+                             f"({len(rest)} left)")
         # inner split is deterministic per outer fold
         inner = np.random.RandomState(seed + 1000 + k).permutation(rest)
         yield k, np.sort(inner[n_val:]), np.sort(inner[:n_val]), np.sort(test)
@@ -38,6 +43,7 @@ def run_nlnso(
     make_pipeline: Callable[[int], object], name: str,
     n_outer: int = 5, seeds=(0,), val_frac: float = 0.15, split_seed: int = 0,
     balance_eval: bool = False, log: Callable[[str], None] | None = None, history: list | None = None,
+    min_val: int = 1,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     ``make_pipeline(seed)`` returns an object with
@@ -48,7 +54,7 @@ def run_nlnso(
     """
     trial_rows = []
     t0, n_runs = time.time(), 0
-    for fold, tr, va, te in nlnso_splits(subjects, n_outer, val_frac, split_seed):
+    for fold, tr, va, te in nlnso_splits(subjects, n_outer, val_frac, split_seed, min_val):
         assert not (set(tr) & set(va)) and not (set(tr) & set(te)) and not (set(va) & set(te))
         m_tr, m_va, m_te = (np.isin(subjects, g) for g in (tr, va, te))
         for seed in seeds:
