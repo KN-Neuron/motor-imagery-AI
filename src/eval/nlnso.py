@@ -38,6 +38,15 @@ def nlnso_splits(
         yield k, np.sort(inner[n_val:]), np.sort(inner[:n_val]), np.sort(test)
 
 
+def predicted_labels(pipe, proba: np.ndarray) -> np.ndarray:
+    """Class labels from ``predict_proba`` columns. Columns follow ``pipe.classes_`` when the
+    pipeline has it (sklearn: only the classes seen in training), so a missing training class cannot
+    shift every label; otherwise column index = label (all classes present)."""
+    classes = getattr(pipe, "classes_", None)
+    idx = proba.argmax(1)
+    return np.asarray(classes)[idx] if classes is not None else idx
+
+
 def run_nlnso(
     X: np.ndarray, y: np.ndarray, subjects: np.ndarray,
     make_pipeline: Callable[[int], object], name: str,
@@ -70,7 +79,7 @@ def run_nlnso(
             pipe = make_pipeline(seed)
             pipe.fit(X[m_tr], y[m_tr], X[m_va], y[m_va])
             proba = pipe.predict_proba(X[m_te])  # test used once, after selection
-            pred = proba.argmax(1)
+            pred = predicted_labels(pipe, proba)
             if history is not None:
                 collect_history(history, pipe, pipeline=name, fold=fold, seed=seed)
             n_runs += 1

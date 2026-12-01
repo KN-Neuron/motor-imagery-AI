@@ -20,7 +20,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.datasets import DatasetConfig  # noqa: E402
 from src.datasets.adapters import get_adapter  # noqa: E402
-from src.eval.eog_control import run_eog_control  # noqa: E402
+from src.eval.eog_control import run_eog_control, run_eog_control_cross_subject  # noqa: E402
 from src.eval.provenance import provenance  # noqa: E402
 from src.eval.sessions import SESSION_SPLITS  # noqa: E402
 from src.eval.stats import mean_ci  # noqa: E402
@@ -36,6 +36,8 @@ def main(argv=None):
     ap.add_argument("--tmin", type=float, default=0.5)
     ap.add_argument("--tmax", type=float, default=4.0)
     ap.add_argument("--band", type=float, nargs=2, default=(0.5, 30.0))
+    ap.add_argument("--cross-subject", action="store_true",
+                    help="leave one subject out instead of train -> test sessions")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -49,15 +51,19 @@ def main(argv=None):
         if a.subjects:
             records = [r for r in records if r.subject in set(a.subjects)]
         sources |= {r.source for r in records}
-        per, tr = run_eog_control(
-            records, train_s, test_s, tmin=a.tmin, tmax=a.tmax, band=tuple(a.band)
-        )
+        if a.cross_subject:
+            per, tr = run_eog_control_cross_subject(
+                records, tmin=a.tmin, tmax=a.tmax, band=tuple(a.band))
+        else:
+            per, tr = run_eog_control(
+                records, train_s, test_s, tmin=a.tmin, tmax=a.tmax, band=tuple(a.band)
+            )
         per["dataset"] = tr["dataset"] = n
         per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
         lo, hi = mean_ci(per.acc.values)
         rows.append(
             dict(
-                pipeline="eog_only_lr",
+                pipeline="eog_only_lr_loso" if a.cross_subject else "eog_only_lr",
                 dataset=n,
                 n_subjects=len(per),
                 acc=round(per.acc.mean() * 100, 1),

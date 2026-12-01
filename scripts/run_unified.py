@@ -35,7 +35,7 @@ from src.datasets import DatasetConfig, load_dataset  # noqa: E402
 from src.datasets.contract import UnifiedData  # noqa: E402
 from src.datasets.pipeline import class_counts  # noqa: E402
 from src.eval.nlnso import run_nlnso  # noqa: E402
-from src.eval.pipelines import make_registry  # noqa: E402
+from src.eval.pipelines import make_registry, set_deterministic  # noqa: E402
 from src.eval.provenance import (  # noqa: E402
     PREPROC_PACKAGES,
     code_hash,
@@ -84,15 +84,23 @@ def cached_load(name: str, ds_cfg: dict, cache_dir: Path, refresh: bool = False)
 def eog_control_step(datasets, cfgs: dict, session_split: dict, out: Path) -> pd.DataFrame | None:
     """
     Can the class be predicted from the EOG channels ALONE? Within subject, train -> test sessions,
-    on the adapters' raw records (``load_dataset`` has already dropped EOG). Datasets without EOG
+    and cross-subject (leave one subject out; files cross_subject_*.csv), in the band of the EEG
+    analysis, on the adapters' raw records (``load_dataset`` has already dropped EOG). Datasets
+    without EOG
     channels or without a session split are skipped. Writes OUT/eog_control/*.csv; a group result
     above chance is logged as a warning, since the EEG classifier could then use ocular residue.
     """
     from src.datasets.adapters import get_adapter
     from src.datasets.pipeline import _config
-    from src.eval.eog_control import eog_control_verdict, has_eog, run_eog_control
+    from src.eval.eog_control import (
+        eog_control_verdict,
+        has_eog,
+        run_eog_control,
+        run_eog_control_cross_subject,
+    )
 
     pers, trials, rows = [], [], []
+    cpers, ctrials, cross_rows = [], [], []
     for n in datasets:
         if n not in session_split:
             log.info("EOG control: %s has no session split, skipped", n)
@@ -105,8 +113,19 @@ def eog_control_step(datasets, cfgs: dict, session_split: dict, out: Path) -> pd
             log.info("EOG control: %s has no EOG channels, skipped", n)
             continue
         train_s, test_s = session_split[n]
-        per, tr = run_eog_control(records, train_s, test_s, tmin=cfg.tmin, tmax=cfg.tmax,
+        band = tuple(cfg.band)   # the band of the EEG analysis it is a control for
+        per, tr = run_eog_control(records, train_s, test_s, tmin=cfg.tmin, tmax=cfg.tmax, band=band,
                                   classes=cfg.classes)
+        cper, ctr = run_eog_control_cross_subject(records, tmin=cfg.tmin, tmax=cfg.tmax, band=band,
+                                                  classes=cfg.classes)
+        cper["dataset"] = ctr["dataset"] = n
+        cper["subject_uid"], ctr["subject_uid"] = cper.subject, ctr.subject
+        cv = eog_control_verdict(cper, chance=1.0 / len(cfg.classes))
+        log.info("EOG control [%s] cross-subject (LOSO): EOG alone gives %.1f%% "
+                 "(range %.1f-%.1f%%), group p=%.3g", n, 100 * cv["mean_acc"], 100 * cv["min_acc"],
+                 100 * cv["max_acc"], cv["p_group"])
+        cross_rows.append(dict(dataset=n, band=str(band), **cv))
+        cpers.append(cper), ctrials.append(ctr)
         per["dataset"] = tr["dataset"] = n
         per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
         v = eog_control_verdict(per, chance=1.0 / len(cfg.classes))
@@ -129,6 +148,9 @@ def eog_control_step(datasets, cfgs: dict, session_split: dict, out: Path) -> pd
     pd.concat(trials, ignore_index=True).to_csv(d / "per_trial.csv", index=False)
     verdict = pd.DataFrame(rows)
     verdict.to_csv(d / "verdict.csv", index=False)
+    pd.concat(cpers, ignore_index=True).to_csv(d / "cross_subject_per_subject.csv", index=False)
+    pd.concat(ctrials, ignore_index=True).to_csv(d / "cross_subject_per_trial.csv", index=False)
+    pd.DataFrame(cross_rows).to_csv(d / "cross_subject_verdict.csv", index=False)
     return verdict
 
 
@@ -173,6 +195,8 @@ def main(argv=None):
                          "(best epoch restored); default: train all epochs")
     ap.add_argument("--weight-decay", type=float, default=0.0,
                     help="L2 weight decay (Adam) of deep models")
+    ap.add_argument("--deterministic", action="store_true",
+                    help="deterministic torch/cuDNN (reproducible GPU, slower)")
     ap.add_argument("--log-every", type=int, default=5, help="log EEGNet-style training progress every N epochs (0 = off)")
     ap.add_argument("--cache-dir", default="cache/unified")
     ap.add_argument("--refresh", action="store_true", help="ignore the epoch cache and re-read raw files")
@@ -235,6 +259,8 @@ def main(argv=None):
         eog_verdict = eog_control_step(a.datasets, cfgs, session_split, out)
         if eog_verdict is not None:
             table(eog_verdict.round(3), "EOG-only control")
+    if a.deterministic:
+        set_deterministic()
     reg = make_registry(epochs=a.epochs, log_every=a.log_every, device=a.device,
                         patience=a.patience, weight_decay=a.weight_decay)
     banner("3/3 EVALUATION (subject-wise folds; test subjects never seen in training or model "

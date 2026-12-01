@@ -25,6 +25,18 @@ def _device():
     return "cpu"
 
 
+def set_deterministic() -> None:
+    """Bit-reproducible training on GPU (same seed, same device and library versions): deterministic
+    cuDNN and cuBLAS, and ``torch.use_deterministic_algorithms`` (warn only: a few CUDA ops have no
+    deterministic variant). Slower. Call before the first CUDA use of the process; batches come from
+    a seeded ``torch.Generator`` in ``TorchPipeline.fit``, so no DataLoader seeding is needed."""
+    import os
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    torch.use_deterministic_algorithms(True, warn_only=True)
+
+
 def balanced_accuracy(y, pred) -> float:
     """Mean per-class recall over the classes present in ``y``."""
     y, pred = np.asarray(y), np.asarray(pred)
@@ -71,6 +83,7 @@ class TorchPipeline:
         np.random.seed(self.seed)
         n_chans, n_times = X_tr.shape[1], X_tr.shape[2]
         n_classes = int(max(y_tr.max(), y_val.max())) + 1
+        self.classes_ = np.arange(n_classes)   # logits columns are the labels 0..K-1
         self.model = self.build(n_chans, n_classes, n_times).to(self.device)
         opt = torch.optim.Adam(self.model.parameters(), lr=self.lr, weight_decay=self.wd)
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=self.epochs)
@@ -188,6 +201,10 @@ class SklearnPipeline:
         self.clf.fit(X_tr.astype(np.float64), y_tr)
         return self
 
+    @property
+    def classes_(self):   # labels of the predict_proba columns (classes seen in training)
+        return self.clf.classes_
+
     def predict_proba(self, X):
         return self.clf.predict_proba(X.astype(np.float64))
 
@@ -210,6 +227,10 @@ class HeogLDA:
         from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
         self.clf = LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto").fit(self._feat(X_tr), y_tr)
         return self
+
+    @property
+    def classes_(self):
+        return self.clf.classes_
 
     def predict_proba(self, X):
         return self.clf.predict_proba(self._feat(X))

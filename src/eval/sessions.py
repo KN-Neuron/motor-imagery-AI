@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from src.datasets.contract import UnifiedData
-from src.eval.nlnso import aggregate_trials
+from src.eval.nlnso import aggregate_trials, predicted_labels
 
 # competition split; the dataset name keys a protocol definition here, not a preprocessing branch
 SESSION_SPLITS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
@@ -100,7 +100,7 @@ def run_cross_session(
                     f"test {int(m_te.sum())} trials"
                 )
             unit = [(name, u, 0, seed, int(yt), int(p), float(pr))
-                    for yt, p, pr in zip(data.y[m_te], proba.argmax(1), proba[:, -1])]
+                    for yt, p, pr in zip(data.y[m_te], predicted_labels(pipe, proba), proba[:, -1])]
             rows.extend(unit)
             if store is not None:
                 store.put(key, unit)

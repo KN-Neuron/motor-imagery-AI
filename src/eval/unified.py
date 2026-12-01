@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.datasets.contract import UnifiedData
-from src.eval.nlnso import aggregate_trials, nlnso_splits
+from src.eval.nlnso import aggregate_trials, nlnso_splits, predicted_labels
 
 MODES = ("within", "cross", "pooled")
 
@@ -154,8 +154,9 @@ def run_unified(data: UnifiedData, mode: str, make_pipeline: Callable[[int], obj
                 log(f"[{name}] {mode} fold {fold} seed {seed}: "
                     f"train {len(tr)} ({int(m_fit.sum())} trials), "
                     f"val {len(va)}, test {len(te)} subjects")
+            pred = predicted_labels(pipe, proba)
             unit = [(name, u, fold, seed, int(yt), int(p), float(pr))
-                    for u, yt, p, pr in zip(uid[m_te], data.y[m_te], proba.argmax(1), proba[:, -1])]
+                    for u, yt, p, pr in zip(uid[m_te], data.y[m_te], pred, proba[:, -1])]
             rows.extend(unit)
             if store is not None:
                 store.put(key, unit)

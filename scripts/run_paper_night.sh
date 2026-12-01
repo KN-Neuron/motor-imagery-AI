@@ -10,7 +10,8 @@
 #   within   cross-subject inside each dataset (PhysioNet 5 folds, 2a/2b leave-one-subject-out)
 #   cross    train PhysioNet -> test 2a / 2b
 #   pooled   all datasets pooled, folds stratified by dataset, with and without a per-subject trial cap
-#   eog      EOG-only classifier on its own (scripts/run_eog_control.py)
+#   eog      EOG-only classifier on its own (scripts/run_eog_control.py): 0.5-30 and 7-30 Hz, each within
+#            subject (sessions) and cross-subject (LOSO)
 #   compare  paired tests and tables over the runs above (scripts/compare_unified.py)
 #   norm     normalization / alignment ablation (none, Euclidean Alignment, z-score and EA from the
 #            first 20 trials only) on within / cross / pooled / session protocols
@@ -29,6 +30,7 @@
 #                SKIP_PREFLIGHT=1: do not check versions and data before starting.
 #                PROFILE=lean: seeds 0-2, no Shallow, normalization ablation with classical models plus
 #                EEGNet only in LOSO 2a/2b (about a quarter of the full cost).
+#                DETERMINISTIC=1: reproducible GPU training (cuDNN/cuBLAS deterministic, slower).
 #                PATIENCE=10 (early stopping), WEIGHT_DECAY=1e-4 (L2) for deep models; empty = off.
 #                JOBS=N: run the training steps N at a time (one GPU is shared; see scripts/run_queue.py);
 #                data are cached first, comparisons run after all training steps.
@@ -69,6 +71,7 @@ NORM_VARIANTS="${NORM_VARIANTS:-none ea zscore_calib ea_calib}"
 REG=""
 [ -n "$PATIENCE" ] && REG="$REG --patience $PATIENCE"
 [ -n "$WEIGHT_DECAY" ] && REG="$REG --weight-decay $WEIGHT_DECAY"
+[ -n "$DETERMINISTIC" ] && REG="$REG --deterministic"
 QUEUE=""
 if [ -n "${JOBS:-}" ] && [ "$JOBS" -gt 1 ] && [ -z "$DRY_RUN" ]; then
   QUEUE="$ROOT/queue"
@@ -166,7 +169,15 @@ for phase in $PHASES; do
         --pipelines $PIPES --min-val-subjects 5 --train-trials-per-subject 45 ;;
     eog)
       # shellcheck disable=SC2086
-      run eog_control python scripts/run_eog_control.py --out "$ROOT/eog_control" $EOG_SUBJ ;;
+      run eog_control python scripts/run_eog_control.py --out "$ROOT/eog_control" $EOG_SUBJ
+      # the band of the main EEG analysis, and cross-subject (does the gaze-to-class mapping generalize?)
+      # shellcheck disable=SC2086
+      run eog_control_7_30 python scripts/run_eog_control.py --band 7 30 --out "$ROOT/eog_control_7_30" $EOG_SUBJ
+      # shellcheck disable=SC2086
+      run eog_control_loso python scripts/run_eog_control.py --cross-subject --out "$ROOT/eog_control_loso" $EOG_SUBJ
+      # shellcheck disable=SC2086
+      run eog_control_loso_7_30 python scripts/run_eog_control.py --cross-subject --band 7 30 \
+        --out "$ROOT/eog_control_loso_7_30" $EOG_SUBJ ;;
     compare)
       # one comparison per model: EOG variants (7-30 Hz and wideband) against "none" in the same band
       for p in $PIPES; do

@@ -96,6 +96,59 @@ def run_eog_control(
     return aggregate_trials(rows)
 
 
+class _EogLR:
+    """Standardized logistic regression on EOG features (``run_nlnso`` pipeline interface)."""
+
+    uses_val = False
+
+    def fit(self, X_tr, y_tr, X_val=None, y_val=None):
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+        lr = LogisticRegression(max_iter=1000)
+        self.clf = make_pipeline(StandardScaler(), lr).fit(X_tr, y_tr)
+        return self
+
+    @property
+    def classes_(self):
+        return self.clf.classes_
+
+    def predict_proba(self, X):
+        return self.clf.predict_proba(X)
+
+
+def run_eog_control_cross_subject(
+    records: list[RawRecord],
+    *,
+    tmin: float = 0.5,
+    tmax: float = 4.0,
+    band: tuple[float, float] = (0.5, 30.0),
+    name: str = "eog_only_lr_loso",
+    classes=CLASS_NAMES,
+    n_outer: int = 0,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """EOG-only classifier, cross-subject (leave-one-subject-out by default; every session of the
+    test subject is test data). Asks whether the gaze-to-class mapping GENERALIZES across people,
+    which is what a cross-subject EEG model could exploit. Features are standardized per subject
+    (label-free), like the EEG normalization. Same outputs as ``run_nlnso``."""
+    from src.eval.nlnso import run_nlnso
+
+    feats, ys, uids = [], [], []
+    for r in records:
+        f, y = eog_features(r, tmin, tmax, band, classes)
+        feats.append(f)
+        ys.append(y)
+        uids += [f"{r.dataset}:{r.subject:02d}"] * len(y)
+    X, y, uid = np.concatenate(feats), np.concatenate(ys), np.array(uids)
+    for u in np.unique(uid):   # per-subject standardization of the features
+        m = uid == u
+        sd = X[m].std(0)
+        X[m] = (X[m] - X[m].mean(0)) / np.where(sd > 0, sd, 1.0)
+    codes, uniq = pd.factorize(uid)
+    per, tr = run_nlnso(X, y, codes, lambda seed: _EogLR(), name, n_outer=n_outer)
+    return per.assign(subject=uniq[per.subject]), tr.assign(subject=uniq[tr.subject])
+
+
 def has_eog(records: list[RawRecord]) -> bool:
     return bool(records) and all("eog" in r.raw.get_channel_types() for r in records)
 

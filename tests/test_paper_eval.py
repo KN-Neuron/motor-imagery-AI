@@ -467,3 +467,41 @@ def test_preproc_hash_covers_physionet_loader_files():
     loader_files = {"src/data/loader.py", "src/data/loading.py", "src/data/subjects.py"}
     assert loader_files <= set(PREPROC_MODULES)
     assert {"mne", "moabb"} <= set(PREPROC_PACKAGES)
+
+
+def test_predicted_labels_follow_classes_seen_in_training():
+    from src.eval.nlnso import predicted_labels
+    from src.eval.pipelines import SklearnPipeline
+    rng = np.random.RandomState(0)
+    X, y = rng.randn(60, 3, 200), np.repeat([1, 2], 30)   # class 0 never seen in training
+    X[y == 2, 0] *= 3
+    pipe = SklearnPipeline("ts_lr").fit(X, y)
+    pred = predicted_labels(pipe, pipe.predict_proba(X))
+    assert set(pred) <= {1, 2} and (pred == y).mean() > 0.8   # argmax alone gave accuracy 0
+
+
+def test_eog_control_cross_subject_detects_a_shared_gaze_mapping():
+    from src.eval.eog_control import run_eog_control_cross_subject
+
+    def recs(leak):
+        return [_leaky_record(s, subj, leak) for subj in (1, 2, 3) for s in ("1", "2")]
+
+    leaky, _ = run_eog_control_cross_subject(recs(True))
+    clean, _ = run_eog_control_cross_subject(recs(False))
+    assert leaky.acc.min() > 0.9 and clean.acc.mean() < 0.8
+    assert set(leaky.subject) == {f"bci_iv_2b:0{i}" for i in (1, 2, 3)}
+
+
+def test_deterministic_flag_sets_torch_switches(monkeypatch):
+    import torch
+
+    from src.eval.pipelines import set_deterministic
+    was = (torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark,
+           torch.are_deterministic_algorithms_enabled())
+    try:
+        set_deterministic()
+        assert torch.backends.cudnn.deterministic and not torch.backends.cudnn.benchmark
+        assert torch.are_deterministic_algorithms_enabled()
+    finally:
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = was[:2]
+        torch.use_deterministic_algorithms(was[2])

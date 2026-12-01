@@ -63,6 +63,10 @@ class BinnedMeanLDA:
         self.clf = lda.fit(self._feat(X_tr), y_tr)
         return self
 
+    @property
+    def classes_(self):
+        return self.clf.classes_
+
     def predict_proba(self, X):
         return self.clf.predict_proba(self._feat(X))
 
