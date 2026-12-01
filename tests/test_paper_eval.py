@@ -283,6 +283,21 @@ def test_compare_unified_reads_old_within_outputs(tmp_path):
     assert paired.iloc[0].n_pairs == 5
 
 
+def test_compare_unified_pipeline_filter(tmp_path):
+    uids = [f"bci_iv_2a:{i:02d}" for i in range(1, 7)]
+    _fake_run(tmp_path / "a", ["csp_lda", "eegnet"], 0.0, uids, 1)
+    _fake_run(tmp_path / "b", ["csp_lda", "eegnet"], 0.01, uids, 2)
+    cmp = _script("compare_unified")
+    summ, paired, _ = cmp.main(
+        ["--runs", f"none={tmp_path / 'a'}", f"reg={tmp_path / 'b'}", "--pipelines", "eegnet",
+         "--reference", "none:eegnet", "--out", str(tmp_path / "c"), "--no-figures"])
+    assert set(summ.condition) == {"none:eegnet", "reg:eegnet"}
+    assert list(paired.condition) == ["reg:eegnet"] and list(paired.versus) == ["none:eegnet"]
+    with pytest.raises(SystemExit):
+        cmp.main(["--runs", f"none={tmp_path / 'a'}", "--pipelines", "shallow",
+                  "--out", str(tmp_path / "d"), "--no-figures"])
+
+
 def test_compare_unified_figure(tmp_path):
     uids = [f"bci_iv_2a:{i:02d}" for i in range(1, 6)]
     _fake_run(tmp_path / "a", ["csp_lda", "ts_lr"], 0.0, uids, 1)

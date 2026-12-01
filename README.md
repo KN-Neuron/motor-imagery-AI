@@ -89,13 +89,16 @@ Everything lands in `results/paper/` (one directory per run, `logs/`, `status.ts
 
 | paper table | protocol | command (one row of the night script) |
 |---|---|---|
-| EOG handling ablation, within subject | train session T -> E (2a), 1-3 -> 4-5 (2b) | `run_unified.py --mode session --config configs/unified/bipolar3_{regression_eog,no_eog,highpass}.yaml --datasets bci_iv_2a bci_iv_2b` |
+| EOG handling ablation at 7-30 Hz, within subject | train session T -> E (2a), 1-3 -> 4-5 (2b) | `run_unified.py --mode session --config configs/unified/bipolar3_{no_eog,regression_eog}.yaml --datasets bci_iv_2a bci_iv_2b` |
+| EOG handling ablation, wide band 0.5-30 Hz | same | `run_unified.py --mode session --config configs/unified/bipolar3_wb_{no_eog,highpass,regression_eog}.yaml --datasets bci_iv_2a bci_iv_2b` |
 | 22 channels, 2a | same | `run_unified.py --mode session --config configs/unified/common22_regression.yaml --datasets bci_iv_2a --pipelines csp_lda_k4 ts_lr eegnet shallow` |
 | ocular leakage control | EOG channels only, same split | `run_unified.py ... --eog-control` (inside any session run) or `run_eog_control.py --out results/paper/eog_control` |
 | cross-subject inside a dataset | N-LNSO (PhysioNet 5 folds), LOSO for 2a / 2b | `run_unified.py --mode within --n-outer 0 --min-val-subjects 2 --datasets bci_iv_2a bci_iv_2b` |
 | cross-dataset transfer | train PhysioNet, test all 2a / 2b subjects | `run_unified.py --mode cross --train-dataset physionet --test-dataset bci_iv_2a --datasets physionet bci_iv_2a` |
 | pooled datasets | N-LNSO, folds stratified by dataset, optional 45 training trials per subject | `run_unified.py --mode pooled --stratify [--train-trials-per-subject 45]` |
 | statistics | paired by `subject_uid` | `compare_unified.py --runs reg=... none=... hp=... --reference reg:csp_lda_k2 --out ...` |
+
+Why two bands: at 7-30 Hz the band-pass already removes what the `highpass` EOG method (1 Hz) would cut, so `highpass` equals `none` there (X differs by <0.1% on real 2a/2b data) and `bipolar3_highpass` is in effect "no EOG removal"; it stays the common baseline of the cross-subject runs, described as such. The EOG methods only differ in the wide band, where slow ocular activity is still in the EEG. Comparisons run per model, against `none` in the same band.
 
 Only `--mode session` numbers may be compared with the competition or with within-session benchmarks; the other modes test unseen subjects. `compare_unified.py` writes `report.md`, CSVs and a per-subject figure: per-subject exact binomial test against chance, group Wilcoxon against chance, Friedman over conditions, paired Wilcoxon with Holm correction and the rank-biserial effect size, bootstrap CIs over subjects. Seeds are averaged per subject before any test; the subject is the independent unit.
 

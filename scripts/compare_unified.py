@@ -257,6 +257,12 @@ def main(argv=None):
     ap.add_argument(
         "--reference", help="condition '<label>:<pipeline>' to compare against; default all pairs"
     )
+    ap.add_argument(
+        "--pipelines",
+        nargs="+",
+        default=None,
+        help="keep only these pipelines (e.g. one model across EOG variants); default all",
+    )
     ap.add_argument("--alpha", type=float, default=0.05)
     ap.add_argument("--chance", type=float, default=0.5)
     ap.add_argument("--no-figures", action="store_true")
@@ -270,6 +276,10 @@ def main(argv=None):
             raise SystemExit(f"bad --runs entry {spec!r}; use label=path")
         runs[label] = path
     long = pd.concat([load_run(k, Path(v)) for k, v in runs.items()], ignore_index=True)
+    if a.pipelines:
+        long = long[long.pipeline.isin(a.pipelines)]
+        if long.empty:
+            raise SystemExit(f"no rows left for pipelines {a.pipelines}")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     summ = summary_table(long, a.alpha, a.chance)

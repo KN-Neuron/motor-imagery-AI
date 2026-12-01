@@ -4,7 +4,9 @@
 #   MNE_DATA=/path/to/bnci DATA_DIR=/path/to/eegmmidb nohup bash scripts/run_paper_night.sh > paper_night.log 2>&1 &
 #
 # Phases (PHASES="..."), in order:
-#   session  within subject, train -> test sessions (competition split), EOG ablation + EOG-only control
+#   session  within subject, train -> test sessions (competition split), EOG ablation at 7-30 Hz
+#            (none vs regression) and in the wide band 0.5-30 Hz (none, highpass, regression),
+#            EOG-only control
 #   within   cross-subject inside each dataset (PhysioNet 5 folds, 2a/2b leave-one-subject-out)
 #   cross    train PhysioNet -> test 2a / 2b
 #   pooled   all datasets pooled, folds stratified by dataset, with and without a per-subject trial cap
@@ -61,9 +63,13 @@ for phase in $PHASES; do
       # shellcheck disable=SC2086
       unified session_bipolar3_regression_eog bipolar3_regression_eog --mode session --datasets $BNCI \
         --pipelines $PIPES --eog-control
-      for cfg in bipolar3_no_eog bipolar3_highpass; do
+      # shellcheck disable=SC2086
+      unified session_bipolar3_no_eog bipolar3_no_eog --mode session --datasets $BNCI --pipelines $PIPES
+      # EOG ablation in the wide band (0.5-30 Hz), where ocular activity is still in the EEG; at 7-30 Hz
+      # the highpass method equals none (configs/unified/bipolar3_highpass.yaml), so it is not run there
+      for v in no_eog highpass regression_eog; do
         # shellcheck disable=SC2086
-        unified "session_$cfg" "$cfg" --mode session --datasets $BNCI --pipelines $PIPES
+        unified "session_bipolar3_wb_$v" "bipolar3_wb_$v" --mode session --datasets $BNCI --pipelines $PIPES
       done
       # shellcheck disable=SC2086
       unified session_common22_regression common22_regression --mode session --datasets bci_iv_2a \
@@ -93,10 +99,23 @@ for phase in $PHASES; do
     eog)
       run eog_control python scripts/run_eog_control.py --out "$ROOT/eog_control" ;;
     compare)
-      run compare_session python scripts/compare_unified.py \
-        --runs "reg=$ROOT/session_bipolar3_regression_eog" "none=$ROOT/session_bipolar3_no_eog" \
-               "hp=$ROOT/session_bipolar3_highpass" "eog=$ROOT/eog_control" \
-        --reference reg:csp_lda_k2 --out "$ROOT/compare_session"
+      # one comparison per model: EOG variants (7-30 Hz and wideband) against "none" in the same band
+      for p in $PIPES; do
+        run "compare_session_$p" python scripts/compare_unified.py \
+          --runs "reg=$ROOT/session_bipolar3_regression_eog" "none=$ROOT/session_bipolar3_no_eog" \
+                 "eog=$ROOT/eog_control" --pipelines "$p" eog_only_lr \
+          --reference "none:$p" --out "$ROOT/compare_session_$p"
+        run "compare_session_wb_$p" python scripts/compare_unified.py \
+          --runs "wbnone=$ROOT/session_bipolar3_wb_no_eog" "wbhp=$ROOT/session_bipolar3_wb_highpass" \
+                 "wbreg=$ROOT/session_bipolar3_wb_regression_eog" --pipelines "$p" \
+          --reference "wbnone:$p" --out "$ROOT/compare_session_wb_$p"
+        # band effect: does the wide band (with eye activity) beat 7-30 Hz, with and without regression?
+        run "compare_band_$p" python scripts/compare_unified.py \
+          --runs "none=$ROOT/session_bipolar3_no_eog" "wbnone=$ROOT/session_bipolar3_wb_no_eog" \
+                 "reg=$ROOT/session_bipolar3_regression_eog" \
+                 "wbreg=$ROOT/session_bipolar3_wb_regression_eog" --pipelines "$p" \
+          --reference "none:$p" --out "$ROOT/compare_band_$p"
+      done
       run compare_within_bnci python scripts/compare_unified.py \
         --runs "hp=$ROOT/within_bipolar3_highpass_bnci" "reg=$ROOT/within_bipolar3_regression_eog_bnci" \
         --out "$ROOT/compare_within_bnci" ;;

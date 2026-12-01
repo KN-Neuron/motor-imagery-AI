@@ -1,4 +1,6 @@
 # All three datasets, 3 bipolar channels, EOG handled identically (high-pass only): the fair cross-dataset setting.
+# NOTE: with the 7-30 Hz band below, the 1 Hz high-pass changes X by <0.1% (real 2a/2b data), so this
+# is in effect "no EOG removal". For an EOG ablation use the wideband configs bipolar3_wb_*.yaml.
 # Load with: DatasetConfig(**yaml.safe_load(open(path))["dataset"]) or load_dataset(name, cfg_dict).
 dataset:
   montage: bipolar3

@@ -28,7 +28,11 @@ def _opt(cmd, name):
 def test_matrix_is_well_formed(tmp_path):
     cmds = _dry(tmp_path)
     unified = [c for c in cmds if c[1] == "scripts/run_unified.py"]
-    assert len(unified) == 11
+    assert len(unified) == 13
+    cfgs = [_opt(c, "--config")[0] for c in unified if _opt(c, "--mode") == ["session"]]
+    assert "configs/unified/bipolar3_highpass.yaml" not in cfgs   # equals none at 7-30 Hz
+    for v in ("no_eog", "highpass", "regression_eog"):
+        assert f"configs/unified/bipolar3_wb_{v}.yaml" in cfgs
     reg = make_registry()
     outs = []
     for c in unified:
@@ -41,9 +45,15 @@ def test_matrix_is_well_formed(tmp_path):
     assert sum("--eog-control" in c for c in unified) == 1
     assert any(c[1] == "scripts/run_eog_control.py" for c in cmds)
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
+    assert len(compare) == 3 * 4 + 1                        # 3 per model (4 models) + within_bnci
     for c in compare:                                       # compare reads only runs of the matrix
+        labels = []
         for spec in _opt(c, "--runs"):
+            labels.append(spec.split("=", 1)[0])
             assert spec.split("=", 1)[1] in outs + [str(tmp_path / "paper" / "eog_control")]
+        if "--reference" in c:                              # reference is one of the compared runs
+            ref_label, ref_pipe = _opt(c, "--reference")[0].split(":")
+            assert ref_label in labels and ref_pipe in _opt(c, "--pipelines")
     assert not (tmp_path / "paper").exists()                # dry run computes nothing
 
 
