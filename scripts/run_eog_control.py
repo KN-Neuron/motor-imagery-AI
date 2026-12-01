@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.datasets import DatasetConfig  # noqa: E402
 from src.datasets.adapters import get_adapter  # noqa: E402
 from src.eval.eog_control import run_eog_control, run_eog_control_cross_subject  # noqa: E402
-from src.eval.provenance import provenance  # noqa: E402
+from src.eval.provenance import portable_paths, provenance  # noqa: E402
 from src.eval.sessions import SESSION_SPLITS  # noqa: E402
 from src.eval.stats import mean_ci  # noqa: E402
 
@@ -46,7 +46,8 @@ def main(argv=None):
     pers, trials, rows, sources = [], [], [], set()
     for n in a.datasets:
         train_s, test_s = SESSION_SPLITS[n]
-        cfg = DatasetConfig(subjects=tuple(a.subjects) if a.subjects else None)
+        cfg = DatasetConfig(subjects=tuple(a.subjects) if a.subjects else None,
+                            keep_boundaries=True)   # same trials as the unified configs
         records = get_adapter(n)(cfg)
         if a.subjects:
             records = [r for r in records if r.subject in set(a.subjects)]
@@ -87,16 +88,16 @@ def main(argv=None):
     pd.DataFrame(rows).to_csv(out / "summary.csv", index=False)
     (out / "run_meta.json").write_text(
         json.dumps(
-            dict(
+            portable_paths(json.loads(json.dumps(dict(
                 args=vars(a),
-                protocol="session",
+                # cross-subject LOSO inside one dataset is the "within" protocol of run_unified.py
+                protocol="within" if a.cross_subject else "session",
                 datasets=a.datasets,
                 data_source=sorted(sources),
                 session_split={n: SESSION_SPLITS[n] for n in a.datasets},
                 provenance=provenance(),
-            ),
+            ), default=str))),
             indent=2,
-            default=str,
         )
     )
     print(pd.DataFrame(rows).to_string(index=False))

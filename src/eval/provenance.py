@@ -47,13 +47,33 @@ def _git(*args: str) -> str | None:
         return None
 
 
+# untracked files here can change results (a new module, a new config); results/ and data are not
+CODE_DIRS = ("src", "scripts", "configs")
+
+
 def git_state() -> dict:
-    status = _git("status", "--porcelain", "--untracked-files=no")
+    """``dirty``: a tracked file is modified anywhere, or an untracked file exists in CODE_DIRS."""
+    tracked = _git("status", "--porcelain", "--untracked-files=no")
+    untracked = _git("status", "--porcelain", "--untracked-files=all", "--", *CODE_DIRS)
+    dirty = None if tracked is None or untracked is None else bool(tracked or untracked)
     return {
         "commit": _git("rev-parse", "HEAD"),
         "branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
-        "dirty": None if status is None else bool(status),
+        "dirty": dirty,
     }
+
+
+def portable_paths(obj, root: Path = ROOT, home: Path | None = None):
+    """Copy of ``obj`` (dicts, lists, strings) with the repository path written as ``.`` and the
+    home directory as ``~``, so run_meta.json can be shared without the user's directory layout."""
+    home = Path.home() if home is None else home
+    if isinstance(obj, dict):
+        return {k: portable_paths(v, root, home) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [portable_paths(v, root, home) for v in obj]
+    if isinstance(obj, str):
+        return obj.replace(str(root), ".").replace(str(home), "~")
+    return obj
 
 
 def package_versions(names=PACKAGES) -> dict:

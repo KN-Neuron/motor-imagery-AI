@@ -251,3 +251,20 @@ def test_run_queue_prepares_once_runs_in_parallel_then_post(tmp_path):
     status = pd.read_csv(tmp_path / "root" / "status.tsv", sep="\t", names=["step", "s", "e", "rc"])
     assert dict(zip(status.step, status.rc))["bad"] == 3 and len(status) == 6
     assert (tmp_path / "root" / "logs" / "m0.log").exists()
+
+
+def test_run_queue_skips_steps_whose_data_preparation_failed(tmp_path):
+    rq = _script("run_queue")
+    py = sys.executable
+    root = tmp_path / "root"
+    # run_unified.py exits with an error for a missing config, so its prepare step fails
+    main_tsv = tmp_path / "main.tsv"
+    main_tsv.write_text(
+        f"bad\t{py} scripts/run_unified.py --config missing.yaml --datasets x --out {tmp_path}/o\n"
+        f"ok\t{py} -c \"print('fine')\"\n")
+    assert rq.main(["--jobs", "2", "--root", str(root), "--main", str(main_tsv)]) == 0
+    status = {line.split("\t")[0]: int(line.split("\t")[3])
+              for line in (root / "status.tsv").read_text().splitlines()}
+    prep = [k for k in status if k.startswith("prepare_")]
+    assert len(prep) == 1 and status[prep[0]] != 0
+    assert status["bad"] == rq.SKIPPED and status["ok"] == 0

@@ -505,3 +505,28 @@ def test_deterministic_flag_sets_torch_switches(monkeypatch):
     finally:
         torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = was[:2]
         torch.use_deterministic_algorithms(was[2])
+
+
+def test_portable_paths_hide_repo_and_home(tmp_path):
+    from src.eval.provenance import portable_paths
+    root, home = tmp_path / "home" / "me" / "repo", tmp_path / "home" / "me"
+    meta = {"out": f"{root}/results/x", "data_dir": f"{home}/data/eegmmidb",
+            "origins": [f"{home}/mne/A01T.mat"], "n": 3}
+    p = portable_paths(meta, root=root, home=home)
+    assert p == {"out": "./results/x", "data_dir": "~/data/eegmmidb",
+                 "origins": ["~/mne/A01T.mat"], "n": 3}
+
+
+def test_git_state_reports_untracked_code_as_dirty():
+    from src.eval import provenance as pv
+    calls = []
+
+    def fake(*args):
+        calls.append(args)
+        return "?? src/new_module.py" if "--untracked-files=all" in args else ""
+    orig, pv._git = pv._git, fake
+    try:
+        assert pv.git_state()["dirty"] is True
+    finally:
+        pv._git = orig
+    assert any(set(pv.CODE_DIRS) <= set(c) for c in calls)

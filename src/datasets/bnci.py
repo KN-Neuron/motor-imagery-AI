@@ -81,7 +81,8 @@ def _calibration(raws: list[mne.io.BaseRaw]) -> mne.io.BaseRaw | None:
     return raws[0] if len(raws) == 1 else mne.io.concatenate_raws(raws)
 
 
-def _load_2a_session(path: str) -> tuple[mne.io.BaseRaw, pd.DataFrame, mne.io.BaseRaw | None]:
+def _load_2a_session(path: str, keep_boundaries: bool = False,
+                     ) -> tuple[mne.io.BaseRaw, pd.DataFrame, mne.io.BaseRaw | None]:
     ch_names = _A2_EEG + _EOG
     ch_types = ["eeg"] * len(_A2_EEG) + ["eog"] * len(_EOG)
     cal_parts, trial_parts, rows = [], [], []
@@ -95,7 +96,8 @@ def _load_2a_session(path: str) -> tuple[mne.io.BaseRaw, pd.DataFrame, mne.io.Ba
         rows.extend({"run": str(run_index), "artifact": bool(flag)} for flag in artifacts)
     raw = trial_parts[0] if len(trial_parts) == 1 else mne.io.concatenate_raws(trial_parts)
     ann = raw.annotations
-    raw.set_annotations(ann[np.isin(ann.description, list(_CLASSES.values()))])
+    keep = list(_CLASSES.values()) + (["BAD boundary", "EDGE boundary"] if keep_boundaries else [])
+    raw.set_annotations(ann[np.isin(ann.description, keep)])
     df = pd.DataFrame(rows, columns=["run", "trial", "artifact"])
     df["trial"] = range(len(df))
     cal_secs = [c.times[-1] for c in cal_parts]       # before concatenation: it extends the first block in place
@@ -125,7 +127,7 @@ def load_bci_iv_2a(cfg: DatasetConfig) -> list[RawRecord]:
     records = []
     for subject in _subjects(cfg):
         for session, path in zip(("T", "E"), bnci_paths("bci_iv_2a", subject)):
-            raw, trials, calibration = _load_2a_session(path)
+            raw, trials, calibration = _load_2a_session(path, cfg.keep_boundaries)
             records.append(RawRecord(dataset="bci_iv_2a", subject=int(subject), session=session,
                                      raw=raw, trials=trials, calibration=calibration,
                                      source="real", origin=str(path)))

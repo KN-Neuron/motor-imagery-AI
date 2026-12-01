@@ -16,3 +16,4 @@ dataset:
   norm_fit: first_n
   norm_calib_trials: 20
   reject_artifacts: false
+  keep_boundaries: true        # filter each run separately (no filtering across run joins)

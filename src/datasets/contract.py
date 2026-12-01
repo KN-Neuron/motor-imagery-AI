@@ -53,6 +53,10 @@ class DatasetConfig:
     physionet_exclude: str = "koellod2023"
     physionet_runs: tuple[str, ...] = ("R04", "R08", "R12")
     classes: tuple[str, ...] = CLASS_NAMES  # y = index in this tuple; other classes dropped
+    # keep MNE's BAD/EDGE boundary annotations where adapters join runs (PhysioNet, 2a), so the
+    # band-pass filters each run separately (skip_by_annotation='edge') and no epoch spans a join;
+    # False reproduces the earlier behaviour (filter across joins)
+    keep_boundaries: bool = False
 
 
 @dataclass
@@ -63,6 +67,7 @@ class RawRecord:
     subject: int
     session: str
     raw: mne.io.BaseRaw                  # types eeg/eog only, volts, annotations onset == cue
+                                         # (+ BAD/EDGE boundary at run joins if keep_boundaries)
     trials: pd.DataFrame                 # one row per cue annotation, same order: run, trial, artifact
     calibration: mne.io.BaseRaw | None = None  # EOG calibration block (2a only), same channels as raw
     source: str = "UNSPECIFIED"          # "real" (adapters reading recordings) | "synthetic" (test fixtures)

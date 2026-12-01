@@ -40,6 +40,7 @@ from src.eval.provenance import (  # noqa: E402
     PREPROC_PACKAGES,
     code_hash,
     package_versions,
+    portable_paths,
     provenance,
 )
 from src.eval.resume import cfg_hash, fold_store, run_or_load  # noqa: E402
@@ -272,7 +273,7 @@ def main(argv=None):
     hashed_args = {k: v for k, v in vars(a).items() if k not in not_hashed}
     run_hash = cfg_hash(dict(args=hashed_args,
                              cfgs=cfgs, overrides=overrides, session_split=session_split,
-                             code=code_hash(("src",))))
+                             code=code_hash(("src", "scripts/run_unified.py"))))
 
     def unit(label: str, fn):
         """One (pipeline, dataset) result; --resume loads a finished part instead of rerunning."""
@@ -350,7 +351,8 @@ def main(argv=None):
                 protocol=a.mode, run_hash=run_hash, provenance=provenance(),
                 eog_control=None if eog_verdict is None else eog_verdict.to_dict("records"),
                 info={n: d.info for n, d in data.items()})
-    (out / "run_meta.json").write_text(json.dumps(meta, indent=2, default=str))
+    meta = portable_paths(json.loads(json.dumps(meta, default=str)))   # no absolute user paths
+    (out / "run_meta.json").write_text(json.dumps(meta, indent=2))
     what = ("accuracy on unseen sessions of the same subject" if a.mode == "session"
             else "accuracy on unseen subjects")
     banner("RESULT", subtitle=f"{what}, mean over subjects, 95% bootstrap CI | "

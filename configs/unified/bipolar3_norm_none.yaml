@@ -13,3 +13,4 @@ dataset:
   tmax: 4.0
   normalization: none
   reject_artifacts: false
+  keep_boundaries: true        # filter each run separately (no filtering across run joins)

@@ -13,6 +13,7 @@ dataset:
   tmax: 4.0
   normalization: zscore_subject_channel
   reject_artifacts: false
+  keep_boundaries: true        # filter each run separately (no filtering across run joins)
   classes: [left_hand, right_hand, feet]
 dataset_overrides:
   physionet:

@@ -23,6 +23,7 @@ from src.logging_ui import effective_source, set_data_source
 # runs 5, 6, 9, 10, 13, 14 (hands vs feet): T1 both fists, T2 both feet. T0 (rest) is dropped.
 _CUES = {"T1": "left_hand", "T2": "right_hand"}
 _CUES_HANDS_FEET = {"T1": "both_fists", "T2": "feet"}
+BOUNDARIES = ("BAD boundary", "EDGE boundary")   # added by mne.io.concatenate_raws at run joins
 _HANDS_FEET_RUNS = {"R05", "R06", "R09", "R10", "R13", "R14"}
 CUE_CLASSES = tuple(_CUES.values()) + tuple(_CUES_HANDS_FEET.values())
 logger = logging.getLogger(__name__)
@@ -74,12 +75,14 @@ def load_physionet(cfg: DatasetConfig) -> list[RawRecord]:
             continue
         raw = parts[0] if len(parts) == 1 else mne.io.concatenate_raws(parts)
         ann = raw.annotations
-        raw.set_annotations(ann[np.isin(ann.description, list(CUE_CLASSES))])
+        keep = list(CUE_CLASSES) + (list(BOUNDARIES) if cfg.keep_boundaries else [])
+        raw.set_annotations(ann[np.isin(ann.description, keep)])
         df = pd.DataFrame(rows, columns=["run", "trial", "artifact"])
         df["trial"] = range(len(df))
         raws[sid] = raw
         trials[sid] = df
-        counts = pd.Series(raw.annotations.description).value_counts()
+        cue = np.isin(raw.annotations.description, list(CUE_CLASSES))
+        counts = pd.Series(raw.annotations.description[cue]).value_counts()
         logger.info("[physionet] S%s: %d/%d runs, %d ch, %.0f Hz, %.0f s, cues %d (%s)", sid,
                     len(parts), len(runs), len(raw.ch_names), raw.info["sfreq"], raw.times[-1], len(df),
                     " / ".join(f"{c} {n}" for c, n in counts.items()))

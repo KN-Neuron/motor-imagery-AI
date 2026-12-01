@@ -33,7 +33,7 @@ from src.datasets.contract import UnifiedData  # noqa: E402
 from src.datasets.montage import COMMON22  # noqa: E402
 from src.eval.nlnso import run_nlnso  # noqa: E402
 from src.eval.pipelines import HeogLDA, SklearnPipeline  # noqa: E402
-from src.eval.provenance import provenance  # noqa: E402
+from src.eval.provenance import portable_paths, provenance  # noqa: E402
 from src.eval.stats import above_chance, mean_ci, paired_wilcoxon, significant  # noqa: E402
 
 log = logging.getLogger("hands_feet_control")
@@ -127,7 +127,8 @@ def load_task(task: str, band: str, a) -> UnifiedData:
     from src.datasets import load_dataset
     lo, hi = (float(v) for v in band.split("-"))
     cfg = dict(montage="all", eog="none", band=(lo, hi), tmin=0.0, tmax=4.0, sfreq=160.0,
-               normalization="zscore_subject_channel", classes=TASKS[task]["classes"],
+               normalization="zscore_subject_channel", keep_boundaries=True,
+               classes=TASKS[task]["classes"],
                physionet_runs=TASKS[task]["runs"], data_dir=a.data_dir,
                subjects=tuple(a.subjects) if a.subjects else None)
     return load_dataset("physionet", cfg)
@@ -170,9 +171,9 @@ def main(argv=None):
         + summ.round(3).to_markdown(index=False)
         + "\n\nleft_right minus hands_feet, per subject:\n\n"
         + pair.round(4).to_markdown(index=False) + "\n")
-    (out / "run_meta.json").write_text(json.dumps(
-        dict(args=vars(a), tasks={k: dict(v) for k, v in TASKS.items()}, provenance=provenance()),
-        indent=2, default=str))
+    meta = dict(args=vars(a), tasks={k: dict(v) for k, v in TASKS.items()}, provenance=provenance())
+    (out / "run_meta.json").write_text(
+        json.dumps(portable_paths(json.loads(json.dumps(meta, default=str))), indent=2))
     print(summ.round(3).to_string(index=False))
     print(pair.round(4).to_string(index=False))
     return per, summ, pair

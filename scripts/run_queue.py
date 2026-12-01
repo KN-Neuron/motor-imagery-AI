@@ -10,7 +10,8 @@ Queue files: one step per line, ``name<TAB>shell command``. Order of work:
    a GPU mostly idle, so several processes share one card;
 3. post: comparisons and reports, one after another (they read the finished runs).
 Every step logs to ROOT/logs/<name>.log and appends (step, start, end, exit code) to
-ROOT/status.tsv, like the serial night script. A failed step never stops the others.
+ROOT/status.tsv, like the serial night script. A failed step never stops the others; training steps
+whose data preparation failed are skipped (exit code 125 in status.tsv).
 """
 
 from __future__ import annotations
@@ -59,25 +60,38 @@ def _opts(argv: list[str]) -> dict[str, list[str]]:
     return out
 
 
+def data_key(cmd: str) -> tuple | None:
+    """Data setting of a run_unified.py command (None for any other command)."""
+    argv = shlex.split(cmd)
+    if len(argv) < 2 or not argv[1].endswith("run_unified.py"):
+        return None
+    o = _opts(argv[2:])
+    return tuple((k, tuple(o[k])) for k in DATA_OPTS if k in o)
+
+
+def prepare_name(key: tuple) -> str:
+    return f"prepare_{hashlib.md5(repr(key).encode()).hexdigest()[:8]}"
+
+
 def prepare_commands(main: list[tuple[str, str]], root: Path) -> list[tuple[str, str]]:
     """One --prepare-only command per distinct data setting of the queued run_unified.py steps."""
     seen, out = set(), []
     for _, cmd in main:
-        argv = shlex.split(cmd)
-        if len(argv) < 2 or not argv[1].endswith("run_unified.py"):
-            continue
-        o = _opts(argv[2:])
-        key = tuple((k, tuple(o[k])) for k in DATA_OPTS if k in o)
-        if key in seen:
+        key = data_key(cmd)
+        if key is None or key in seen:
             continue
         seen.add(key)
-        h = hashlib.md5(repr(key).encode()).hexdigest()[:8]
+        argv = shlex.split(cmd)
+        h = prepare_name(key)[len("prepare_"):]
         args = [argv[0], argv[1]]
         for k, v in key:
             args += [k, *v]
         args += ["--prepare-only", "--out", str(root / "_prepare" / h)]
-        out.append((f"prepare_{h}", shlex.join(args)))
+        out.append((prepare_name(key), shlex.join(args)))
     return out
+
+
+SKIPPED = 125   # exit code written to status.tsv for steps skipped because their data failed
 
 
 class Runner:
@@ -96,6 +110,15 @@ class Runner:
             with open(self.root / "status.tsv", "a") as fh:
                 fh.write(f"{name}\t{t0}\t{t1}\t{rc}\n")
         self.say(f"##### {name} {'done' if rc == 0 else f'FAILED (exit {rc}, continuing)'}  {t1}")
+        return rc
+
+    def skip(self, name: str, why: str, rc: int = SKIPPED) -> int:
+        """Record a step that was not started (in status.tsv like a failure, own exit code)."""
+        t = datetime.now().strftime("%F %T")
+        with self.lock:
+            with open(self.root / "status.tsv", "a") as fh:
+                fh.write(f"{name}\t{t}\t{t}\t{rc}\n")
+        self.say(f"##### {name} SKIPPED ({why})")
         return rc
 
     def say(self, msg: str) -> None:
@@ -117,11 +140,23 @@ def main(argv=None) -> int:
     runner = Runner(root)
     main_q, post_q = read_queue(a.main), read_queue(a.post)
     t = time.time()
+    failed = set()
     if not a.no_prepare:
         for name, cmd in prepare_commands(main_q, root):
-            runner.run(name, cmd)
+            if runner.run(name, cmd) != 0:
+                failed.add(name)
+
+    def run_main(name_cmd):
+        # a step whose data could not be prepared would rebuild the same cache in every parallel
+        # process (and most likely fail the same way): skip it, it is listed in status.tsv
+        name, cmd = name_cmd
+        key = data_key(cmd)
+        if key is not None and prepare_name(key) in failed:
+            return runner.skip(name, f"data preparation {prepare_name(key)} failed")
+        return runner.run(name, cmd)
+
     with ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
-        rcs = list(ex.map(lambda nc: runner.run(*nc), main_q))
+        rcs = list(ex.map(run_main, main_q))
     rcs += [runner.run(name, cmd) for name, cmd in post_q]
     runner.say(
         f"##### queue: {len(main_q)} runs ({a.jobs} at a time) + {len(post_q)} post steps in "

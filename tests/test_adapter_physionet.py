@@ -3,8 +3,9 @@ import mne
 import numpy as np
 import pytest
 
-from src.datasets import DatasetConfig
+from src.datasets import DatasetConfig, load_dataset
 from src.datasets.physionet import load_physionet
+from src.datasets.pipeline import _filter  # the band-pass of load_dataset
 
 
 def _edf(path, sfreq, n_trials=3, names=("C3..", "C4..", "Fp1.", "Fc3.")):
@@ -47,3 +48,22 @@ def test_subjects_filter_and_exclude_none_keeps_all_valid_sfreq(tree):
     recs = load_physionet(DatasetConfig(data_dir=str(tree), physionet_exclude="none"))
     assert [r.subject for r in recs] == [1, 2, 89]
     assert [r.subject for r in load_physionet(DatasetConfig(data_dir=str(tree), physionet_exclude="none", subjects=(2,)))] == [2]
+
+
+def test_keep_boundaries_marks_run_joins_and_keeps_every_trial(tree):
+    cfg = dict(data_dir=str(tree), physionet_exclude="none", subjects=(1,))
+    old = load_physionet(DatasetConfig(**cfg))[0]
+    new = load_physionet(DatasetConfig(**cfg, keep_boundaries=True))[0]
+    desc = list(new.raw.annotations.description)
+    assert desc.count("EDGE boundary") == 2 and desc.count("BAD boundary") == 2   # 3 runs, 2 joins
+    assert "EDGE boundary" not in old.raw.annotations.description               # old behaviour kept
+    kw = dict(cfg, montage="all", eog="none", band=(7.0, 30.0))
+    a = load_dataset("physionet", kw)
+    b = load_dataset("physionet", dict(kw, keep_boundaries=True))
+    assert len(a.y) == len(b.y) and (a.y == b.y).all()          # no trial lost at the joins
+    f_old, f_new = old.raw.copy(), new.raw.copy()
+    _filter(f_old, DatasetConfig()), _filter(f_new, DatasetConfig())
+    j = old.raw.n_times // 3                                    # first join (equal-length runs)
+    near, far = slice(j - 20, j), slice(j // 2 - 20, j // 2)
+    assert not np.allclose(f_old.get_data()[:, near], f_new.get_data()[:, near])
+    assert np.allclose(f_old.get_data()[:, far], f_new.get_data()[:, far])
