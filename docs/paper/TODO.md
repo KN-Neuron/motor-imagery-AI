@@ -129,3 +129,32 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
 - [ ] Results: tabele z `compare_unified.py` (`report.md`), wykresy per osoba.
 - [ ] Related work: pozycje „do weryfikacji” z `docs/related_work.md` tylko przez Crossref/arXiv.
 - [ ] Venue: decyzja (np. czasopismo metodologiczne vs konferencja BCI).
+
+## 5. Rozszerzenia papera (plan z 2026-12-03, bez ograniczeń obliczeniowych: GPU z PWr)
+
+Kolejność według zysku dla głównej tezy (zakłócenie oczne i uczciwa ewaluacja). Rdzeń papera: 5.1-5.4 i 5.10;
+5.6 i 5.7 to materiał na magisterkę albo drugi artykuł; 5.8 i 5.9 to dodatki.
+
+- [ ] **5.1 Więcej zbiorów** z prawdziwym EOG i różnym położeniem bodźca, przez MOABB (już w zależnościach):
+      kandydaci Cho2017, Lee2019 (OpenBMI), Stieger2021. Do sprawdzenia w opisach zbiorów: kanały EOG,
+      położenie bodźca, sesje, licencja. Zysk: moc (dziesiątki osób zamiast 9) i ogólność wniosku o oku.
+- [ ] **5.2 Dekodowanie rozdzielone w czasie i w pasmach**: trafność w przesuwanym oknie po wskazówce dla każdego
+      zbioru i wariantu EOG (szczyt w 0-0,5 s w PhysioNet, a nie w 2a/2b, wzmacnia H3); trafność w pasmach
+      (delta, theta, mu, beta, gamma), z regresją i bez; gamma jako kontrola mięśni.
+- [ ] **5.3 Interpretowalność**: wzorce przestrzenne klasyfikatorów liniowych (wzorce, nie wagi; Haufe i in. 2014,
+      DOI do weryfikacji w Crossref) i mapy istotności EEGNet; czołowe vs ruchowe w konfiguracji „84%” i po regresji.
+- [ ] **5.4 Inne metody usuwania oka**: ICA z automatycznym oznaczaniem składowych ocznych (np. ICLabel),
+      ASR, regresja; czy wniosek nie zależy od metody.
+- [ ] **5.5 Test „ile zostaje po odjęciu oka”**: czy EEG przewiduje klasę ponad predykcję z EOG (predykcja EOG
+      jako zmienna kontrolna albo test warunkowej niezależności); poszlaka zamieniona w wynik ilościowy.
+- [ ] **5.6 Nowoczesne modele**: ATCNet, EEG-Conformer, EEG-TCNet oraz modele pretrenowane (LaBraM, EEGPT;
+      w braindecode jest moduł EEGPT, wag i licencji nie sprawdzono); czy duże modele też uczą się oka.
+- [ ] **5.7 Scenariusz bliski online**: filtr przyczynowy, normalizacja z pierwszych prób, decyzja w przesuwanym
+      oknie na ciągłym sygnale; trafność i ITR w funkcji czasu decyzji; wykrywanie MI vs spoczynek (PhysioNet T0).
+- [ ] **5.8 Krzywe uczenia i kalibracji**: trafność vs liczba osób treningowych (10-100, PhysioNet) i vs liczba
+      prób kalibracyjnych nowej osoby (dostrajanie, EA).
+- [ ] **5.9 Wykonanie ruchu w nowym pipeline** (PhysioNet runy 3, 7, 11): wykonanie vs wyobrażenie przy tych
+      samych kontrolach oka i mięśni.
+- [ ] **5.10 Statystyka dla „brak różnicy”**: testy równoważności (TOST) z granicą ustaloną przed runami
+      (np. ±2 pp) dla par typu EA vs z-score, highpass vs none; model mieszany z osobą jako efektem losowym.
+- [ ] **5.11 Wrażliwość na podział**: N-LNSO powtórzone z kilkoma ziarnami podziału na foldy (nie tylko treningu).
