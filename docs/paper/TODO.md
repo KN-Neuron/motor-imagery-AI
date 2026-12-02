@@ -118,7 +118,7 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
 - [ ] `scripts/run_paper_night.sh` (seedy 0-4); potem faza `multiclass`, gdy będzie kod.
 - [ ] Przejrzeć `status.tsv`, logi kroków z błędem, `eog_control/verdict.csv`.
 - [ ] Moc: przy 9 osobach (2a, 2b) Wilcoxon dwustronny nie zejdzie poniżej p = 2/512 ≈ 0,004; z korektą
-      Holma przy wielu porównaniach łatwo o brak istotności. Ograniczyć liczbę testów do hipotez z Methods.
+      Holma przy wielu porównaniach łatwo o brak istotności. Zrobione: cztery hipotezy w docs/paper/HYPOTHESES.md.
 
 ## 4. Tekst
 

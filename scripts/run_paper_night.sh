@@ -12,6 +12,8 @@
 #   pooled   all datasets pooled, folds stratified by dataset, with and without a per-subject trial cap
 #   eog      EOG-only classifier on its own (scripts/run_eog_control.py): 0.5-30 and 7-30 Hz, each within
 #            subject (sessions) and cross-subject (LOSO)
+#   handsfeet  natural control in PhysioNet: eye proxy on left/right vs hands/feet runs
+#            (scripts/run_hands_feet_control.py, CPU, needs DATA_DIR with runs 4/6/8/10/12/14)
 #   compare  paired tests and tables over the runs above (scripts/compare_unified.py)
 #   norm     normalization / alignment ablation (none, Euclidean Alignment, z-score and EA from the
 #            first 20 trials only) on within / cross / pooled / session protocols
@@ -22,6 +24,8 @@
 #   window   window ablation: 0-4 s vs 0.5-4 s after the cue (lateral visual cue in PhysioNet,
 #            central cue in 2a/2b) on within PhysioNet, LOSO 2a/2b and session 2a/2b
 #   window_compare  each window0 run vs its 0.5-4 s baseline, per protocol and model
+#   confirm  the four confirmatory hypotheses, Holm over the family (scripts/confirmatory_tests.py,
+#            docs/paper/HYPOTHESES.md); all other comparisons are descriptive
 # Options (env): ROOT=results/paper  SEEDS="0 1 2 3 4"  EPOCHS=50  DEVICE=cuda|mps|cpu  DRY_RUN=1
 #                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)
 #                PIPES22="csp_lda_k4 ts_lr eegnet shallow"  PIPES4="csp_lda ts_lr eegnet shallow" (4 classes)
@@ -60,7 +64,7 @@ if [ "${PROFILE:-full}" = lean ]; then
   NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
 fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within cross pooled eog compare norm norm_compare window window_compare multiclass typing}"
+PHASES="${PHASES:-session within cross pooled eog handsfeet compare norm norm_compare window window_compare multiclass typing confirm}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PATIENCE="${PATIENCE-10}"
@@ -75,6 +79,9 @@ REG=""
 [ -n "$PATIENCE" ] && REG="$REG --patience $PATIENCE"
 [ -n "$WEIGHT_DECAY" ] && REG="$REG --weight-decay $WEIGHT_DECAY"
 [ -n "$DETERMINISTIC" ] && REG="$REG --deterministic"
+# --mode session: checkpoint chosen on the end of the training sessions, not on random trials between
+# fitted ones (SESSION_VAL=random gives the old behaviour)
+REG="$REG --session-val ${SESSION_VAL:-tail}"
 QUEUE=""
 if [ -n "${JOBS:-}" ] && [ "$JOBS" -gt 1 ] && [ -z "$DRY_RUN" ]; then
   QUEUE="$ROOT/queue"
@@ -263,6 +270,16 @@ for phase in $PHASES; do
         --n-outer 0 --min-val-subjects 2
       # shellcheck disable=SC2086
       unified window0_session bipolar3_window0 --mode session --datasets $BNCI --pipelines $PIPES ;;
+    handsfeet)
+      if [ -n "$DATA_DIR" ]; then
+        # shellcheck disable=SC2086
+        run hands_feet_control python scripts/run_hands_feet_control.py --data-dir "$DATA_DIR" \
+          --out "$ROOT/hands_feet_control" $SUBJ
+      else
+        echo "##### handsfeet skipped: DATA_DIR (PhysioNet EDF) is not set"
+      fi ;;
+    confirm)
+      run confirmatory python scripts/confirmatory_tests.py --root "$ROOT" --out "$ROOT/confirmatory" ;;
     window_compare)
       for proto in within_physionet within_bnci session; do
         case $proto in

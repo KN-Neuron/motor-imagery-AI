@@ -21,6 +21,7 @@ from src.eval.sessions import (
     parse_session_split,
     run_cross_session,
     stratified_holdout,
+    tail_holdout,
 )
 from src.eval.unified import cap_trials_per_subject, stratified_subject_splits, unified_splits
 from tests.synthetic_datasets import adapter_for, make_record
@@ -147,6 +148,21 @@ def test_cross_session_never_fits_on_test_session(uses_val):
     assert len(trials) == 2 * 2 * 20  # subjects x seeds x test trials
     with pytest.raises(ValueError):
         run_cross_session(d, _Recorder, "rec", ("T",), ("T", "E"))
+
+
+def test_cross_session_tail_validation_is_the_end_of_training():
+    d = _session_data()                         # per subject: 20 T trials then 20 E, classes 0/1
+    _Recorder.calls = []
+    run_cross_session(d, lambda s: _Recorder(s, True), "rec", ("T",), ("E",), seeds=(0, 1),
+                      val_split="tail", val_frac=0.2)
+    for subj, (fit_ids, val_ids) in zip([0, 0, 1, 1], _Recorder.calls):
+        base = 40 * subj
+        assert val_ids == set(range(base + 16, base + 20))       # last 2 trials of each class
+        assert fit_ids == set(range(base, base + 16))
+    assert np.array_equal(tail_holdout(np.array([0, 1, 1, 0, 1]), 0.4),
+                          [False, False, False, True, True])
+    with pytest.raises(ValueError):
+        run_cross_session(d, _Recorder, "rec", ("T",), ("E",), val_split="blocks")
 
 
 def test_session_split_defaults_and_overrides():

@@ -177,6 +177,9 @@ def main(argv=None):
     ap.add_argument("--val-frac", type=float, default=0.15,
                     help="validation share: training subjects, or trials in --mode session")
     ap.add_argument("--min-val-subjects", type=int, default=1)
+    ap.add_argument("--session-val", choices=["random", "tail"], default="random",
+                    help="--mode session: validation = random training trials (old) or the last "
+                         "--val-frac of each class in recording order")
     ap.add_argument("--stratify", action="store_true", help="pooled: folds balanced by dataset")
     ap.add_argument("--train-trials-per-subject", type=int, default=None,
                     help="cross-subject modes: cap training trials per subject (class-balanced)")
@@ -300,7 +303,8 @@ def main(argv=None):
         log.info("-> %s on %s: sessions %s -> %s, %d subjects", p, n, list(train_s), list(test_s),
                  d.meta.subject_uid.nunique())
         per, tr = run_cross_session(d, reg[p], f"{p}|{n}", train_s, test_s, seeds=tuple(a.seeds),
-                                    val_frac=a.val_frac, log=log_, store=store(f"{p}|{n}"))
+                                    val_frac=a.val_frac, val_split=a.session_val, log=log_,
+                                    store=store(f"{p}|{n}"))
         per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
         return per, tr
 

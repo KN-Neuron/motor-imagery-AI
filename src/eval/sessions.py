@@ -41,6 +41,19 @@ def stratified_holdout(y: np.ndarray, frac: float, seed: int) -> np.ndarray:
     return mask
 
 
+def tail_holdout(y: np.ndarray, frac: float) -> np.ndarray:
+    """Boolean mask of the last ``frac`` of each class's trials in recording order (at least one).
+    Validation is then one block at the end of the training data, not trials interleaved in time
+    with the fitted ones, whose neighbours make the validation loss optimistic (F9 of
+    docs/paper/AUDIT.md). Recording order = data order (adapters keep sessions, runs and trials in
+    order); a run-sized block would be 40% of 2b, where each session is one run."""
+    mask = np.zeros(len(y), bool)
+    for c in np.unique(y):
+        idx = np.flatnonzero(y == c)
+        mask[idx[len(idx) - max(1, int(round(len(idx) * frac))):]] = True
+    return mask
+
+
 def run_cross_session(
     data: UnifiedData,
     make_pipeline: Callable[[int], object],
@@ -50,6 +63,7 @@ def run_cross_session(
     *,
     seeds=(0,),
     val_frac: float = 0.2,
+    val_split: str = "random",
     log: Callable[[str], None] | None = None,
     store=None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -57,9 +71,10 @@ def run_cross_session(
     Per subject: fit on ``train_sessions``, predict ``test_sessions`` once. Pipelines that select a
     checkpoint on validation data (``uses_val`` True, the default for unknown pipelines) get a
     class-stratified ``val_frac`` of the TRAINING sessions as validation; the others are fitted on
-    all training trials. Test-session trials never enter ``fit``. Subjects without both kinds of
-    session are skipped with a log line. Returns (per_subject_df, per_trial_df) with
-    ``subject`` = subject_uid.
+    all training trials. ``val_split="tail"`` takes the last ``val_frac`` of each class in recording
+    order instead (one block at the end of the training sessions). Test-session trials never
+    enter ``fit``. Subjects without both kinds of session are skipped with a log line. Returns
+    (per_subject_df, per_trial_df) with ``subject`` = subject_uid.
     """
     uid, session = data.meta["subject_uid"].to_numpy(), data.meta["session"].astype(str).to_numpy()
     train_sessions, test_sessions = set(map(str, train_sessions)), set(map(str, test_sessions))
@@ -67,6 +82,8 @@ def run_cross_session(
         raise ValueError(
             f"train and test sessions overlap: {sorted(train_sessions & test_sessions)}"
         )
+    if val_split not in ("random", "tail"):
+        raise ValueError(f"val_split must be 'random' or 'tail', got {val_split!r}")
     rows = []
     for u in pd.unique(uid):
         m_tr = (uid == u) & np.isin(session, list(train_sessions))
@@ -88,7 +105,8 @@ def run_cross_session(
                 continue
             pipe = make_pipeline(seed)
             if getattr(pipe, "uses_val", True):
-                hold = stratified_holdout(data.y[idx_tr], val_frac, seed)
+                hold = (tail_holdout(data.y[idx_tr], val_frac) if val_split == "tail"
+                        else stratified_holdout(data.y[idx_tr], val_frac, seed))
                 fit_idx, val_idx = idx_tr[~hold], idx_tr[hold]
             else:
                 fit_idx, val_idx = idx_tr, idx_tr[:0]

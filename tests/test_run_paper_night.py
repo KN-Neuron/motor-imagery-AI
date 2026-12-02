@@ -67,6 +67,11 @@ def test_matrix_is_well_formed(tmp_path):
     assert any(c[1] == "scripts/run_eog_control.py" for c in cmds)
     typing = [c for c in cmds if c[1] == "scripts/typing_cost.py"]
     assert len(typing) == 4
+    hf = [c for c in cmds if c[1] == "scripts/run_hands_feet_control.py"]
+    conf = [c for c in cmds if c[1] == "scripts/confirmatory_tests.py"]
+    assert len(conf) == 1 and cmds.index(conf[0]) == len(cmds) - 1     # last, after all runs
+    assert _opt(conf[0], "--root") == [str(tmp_path / "paper")]
+    assert len(hf) == (1 if os.environ.get("DATA_DIR") else 0)
     for c in typing:
         assert all(spec.split("=", 1)[1] in outs for spec in _opt(c, "--runs"))
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
@@ -82,6 +87,13 @@ def test_matrix_is_well_formed(tmp_path):
             ref_label, ref_pipe = _opt(c, "--reference")[0].split(":")
             assert ref_label in labels and ref_pipe in _opt(c, "--pipelines")
     assert not (tmp_path / "paper").exists()                # dry run computes nothing
+
+
+def test_hands_feet_phase_needs_physionet_data(tmp_path):
+    cmds = _dry(tmp_path, PHASES="handsfeet", DATA_DIR="/data/eegmmidb")
+    assert len(cmds) == 1 and cmds[0][1] == "scripts/run_hands_feet_control.py"
+    assert _opt(cmds[0], "--data-dir") == ["/data/eegmmidb"]
+    assert _opt(cmds[0], "--out") == [str(tmp_path / "paper" / "hands_feet_control")]
 
 
 def test_phase_selection_and_options(tmp_path):
