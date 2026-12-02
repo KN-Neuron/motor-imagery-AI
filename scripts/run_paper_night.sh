@@ -60,9 +60,9 @@ if [ -n "$SMOKE" ]; then
 fi
 if [ "${PROFILE:-full}" = lean ]; then
   SEEDS="${SEEDS:-0 1 2}"
-  PIPES="${PIPES:-csp_lda_k2 ts_lr eegnet}"
-  PIPES22="${PIPES22:-csp_lda_k4 ts_lr eegnet}"
-  PIPES4="${PIPES4:-csp_lda ts_lr eegnet}"
+  PIPES="${PIPES:-csp_lda_k2 ts_lr fbcsp_mu_beta eegnet}"
+  PIPES22="${PIPES22:-csp_lda_k4 ts_lr fbcsp_mu_beta eegnet}"
+  PIPES4="${PIPES4:-csp_lda ts_lr fbcsp_mu_beta eegnet}"
   PIPES_NORM="${PIPES_NORM:-csp_lda_k2 ts_lr}"
   NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
 fi
@@ -72,9 +72,12 @@ SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PATIENCE="${PATIENCE-10}"
 WEIGHT_DECAY="${WEIGHT_DECAY-0.0001}"
-PIPES="${PIPES:-csp_lda_k2 ts_lr eegnet shallow}"
-PIPES22="${PIPES22:-csp_lda_k4 ts_lr eegnet shallow}"
-PIPES4="${PIPES4:-csp_lda ts_lr eegnet shallow}"
+# fbcsp_mu_beta: filter bank CSP with the 8-32 Hz bands (data are band-passed 7-30 Hz); the wide-band
+# (0.5-30 Hz) session runs also get fbcsp with all nine 4-40 Hz bands (PIPES_WB_EXTRA)
+PIPES="${PIPES:-csp_lda_k2 ts_lr fbcsp_mu_beta eegnet shallow}"
+PIPES22="${PIPES22:-csp_lda_k4 ts_lr fbcsp_mu_beta eegnet shallow}"
+PIPES4="${PIPES4:-csp_lda ts_lr fbcsp_mu_beta eegnet shallow}"
+PIPES_WB_EXTRA="${PIPES_WB_EXTRA-fbcsp}"
 PIPES_NORM="${PIPES_NORM:-csp_lda_k2 ts_lr eegnet}"
 NORM_DL="${NORM_DL-}"
 PIPES_EXCL="${PIPES_EXCL:-csp_lda_k2 ts_lr}"
@@ -163,7 +166,8 @@ for phase in $PHASES; do
       # the highpass method equals none (configs/unified/bipolar3_highpass.yaml), so it is not run there
       for v in no_eog highpass regression_eog; do
         # shellcheck disable=SC2086
-        unified "session_bipolar3_wb_$v" "bipolar3_wb_$v" --mode session --datasets $BNCI --pipelines $PIPES
+        unified "session_bipolar3_wb_$v" "bipolar3_wb_$v" --mode session --datasets $BNCI \
+          --pipelines $PIPES $PIPES_WB_EXTRA
       done
       # shellcheck disable=SC2086
       unified session_common22_regression common22_regression --mode session --datasets bci_iv_2a \
@@ -231,6 +235,12 @@ for phase in $PHASES; do
                  "reg=$ROOT/session_bipolar3_regression_eog" \
                  "wbreg=$ROOT/session_bipolar3_wb_regression_eog" --pipelines "$p" \
           --reference "none:$p" --out "$ROOT/compare_band_$p"
+      done
+      for p in $PIPES_WB_EXTRA; do   # models that run only in the wide band
+        run "compare_session_wb_$p" python scripts/compare_unified.py \
+          --runs "wbnone=$ROOT/session_bipolar3_wb_no_eog" "wbhp=$ROOT/session_bipolar3_wb_highpass" \
+                 "wbreg=$ROOT/session_bipolar3_wb_regression_eog" --pipelines "$p" \
+          --reference "wbnone:$p" --out "$ROOT/compare_session_wb_$p"
       done
       # per model, regression vs highpass: all pairs of model x variant would test meaningless pairs
       for p in $PIPES; do

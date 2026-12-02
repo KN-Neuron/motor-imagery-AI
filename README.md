@@ -96,8 +96,8 @@ Everything lands in `results/paper/` (one directory per run, `logs/`, `status.ts
 |---|---|---|
 | EOG handling ablation at 7-30 Hz, within subject | train session T -> E (2a), 1-3 -> 4-5 (2b) | `run_unified.py --mode session --config configs/unified/bipolar3_{no_eog,regression_eog}.yaml --datasets bci_iv_2a bci_iv_2b` |
 | EOG handling ablation, wide band 0.5-30 Hz | same | `run_unified.py --mode session --config configs/unified/bipolar3_wb_{no_eog,highpass,regression_eog}.yaml --datasets bci_iv_2a bci_iv_2b` |
-| 22 channels, 2a | same | `run_unified.py --mode session --config configs/unified/common22_regression.yaml --datasets bci_iv_2a --pipelines csp_lda_k4 ts_lr eegnet shallow` |
-| full classification, 2a (4 classes) and PhysioNet (4 classes) | session (2a), N-LNSO / LOSO | `run_unified.py --config configs/unified/common22_4class.yaml --mode {session,within} --pipelines csp_lda ts_lr eegnet shallow` |
+| 22 channels, 2a | same | `run_unified.py --mode session --config configs/unified/common22_regression.yaml --datasets bci_iv_2a --pipelines csp_lda_k4 ts_lr fbcsp_mu_beta eegnet shallow` |
+| full classification, 2a (4 classes) and PhysioNet (4 classes) | session (2a), N-LNSO / LOSO | `run_unified.py --config configs/unified/common22_4class.yaml --mode {session,within} --pipelines csp_lda ts_lr fbcsp_mu_beta eegnet shallow` |
 | transfer on the shared classes (left, right, feet) | train PhysioNet, test 2a | `run_unified.py --config configs/unified/common22_3class.yaml --mode cross --train-dataset physionet --test-dataset bci_iv_2a --datasets physionet bci_iv_2a` |
 | window ablation: 0-4 s vs 0.5-4 s after the cue (lateral cue in PhysioNet, central in 2a/2b) | within, LOSO, session | `run_unified.py --config configs/unified/bipolar3_window0.yaml` against `bipolar3_highpass.yaml` |
 | normalization / alignment ablation | within, cross, pooled, session | `run_unified.py --config configs/unified/bipolar3_norm_{none,ea,zscore_calib,ea_calib}.yaml` against the z-score baseline `bipolar3_highpass.yaml` |

@@ -66,7 +66,7 @@ def test_matrix_is_well_formed(tmp_path):
     assert sum("--eog-control" in c for c in unified) == 2      # binary and 4-class session runs
     assert any(c[1] == "scripts/run_eog_control.py" for c in cmds)
     typing = [c for c in cmds if c[1] == "scripts/typing_cost.py"]
-    assert len(typing) == 4
+    assert len(typing) == 5          # one per model in PIPES
     hf = [c for c in cmds if c[1] == "scripts/run_hands_feet_control.py"]
     conf = [c for c in cmds if c[1] == "scripts/confirmatory_tests.py"]
     assert len(conf) == 1 and cmds.index(conf[0]) == len(cmds) - 1     # last, after all runs
@@ -75,10 +75,14 @@ def test_matrix_is_well_formed(tmp_path):
     for c in typing:
         assert all(spec.split("=", 1)[1] in outs for spec in _opt(c, "--runs"))
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
-    # 3 per model (4 models) + within_bnci per model (4) + binary vs full
-    # + 5 protocols x 3 models (normalization)
-    # + window: 3 protocols x 4 models, + exclusions: 2 classical models
-    assert len(compare) == 3 * 4 + 4 + 1 + 5 * 3 + 3 * 4 + 2
+    # 3 per model (5 models incl. fbcsp_mu_beta) + within_bnci per model (5) + binary vs full
+    # + 5 protocols x 3 models (normalization) + window: 3 protocols x 5 models
+    # + exclusions: 2 classical models + wide-band-only fbcsp (1)
+    assert len(compare) == 3 * 5 + 5 + 1 + 5 * 3 + 3 * 5 + 2 + 1
+    wb_unified = [c for c in unified if "bipolar3_wb_" in _opt(c, "--config")[0]]
+    assert wb_unified and all("fbcsp" in _opt(c, "--pipelines") for c in wb_unified)
+    assert all("fbcsp_mu_beta" in _opt(c, "--pipelines") for c in unified
+               if _opt(c, "--mode") == ["session"] and "bipolar3_no_eog" in _opt(c, "--config")[0])
     excl = [c for c in unified if "excl_" in _opt(c, "--config")[0]]
     assert len(excl) == 2 and all(_opt(c, "--datasets") == ["physionet"] for c in excl)
     assert all(_opt(c, "--pipelines") == ["csp_lda_k2", "ts_lr"] for c in excl)

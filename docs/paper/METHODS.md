@@ -98,6 +98,11 @@ so results pair by subject (`subject_uid`).
 - **TS+LR** (Barachant et al. 2012, doi:10.1109/TBME.2011.2172210): OAS covariance estimates (Chen et al.
   2010, doi:10.1109/TSP.2010.2053029), projection to the Riemannian tangent space (pyRiemann), logistic
   regression (C = 1).
+- **FBCSP** (Ang et al. 2008, doi:10.1109/IJCNN.2008.4634130; on BCI IV 2a/2b: Ang et al. 2012,
+  doi:10.3389/fnins.2012.00039): per-trial zero-phase Butterworth filter bank (4 Hz bands, 8-32 Hz for
+  the 7-30 Hz data, 4-40 Hz for the wide-band 0.5-30 Hz runs), CSP per band (6 components, or the number
+  of channels if fewer), the 8 features with the highest mutual information with the class, shrinkage
+  LDA. Feature selection without the original CSP-pair rule (MNE orders components by mutual information).
 - **EEGNet** (Lawhern et al. 2018, doi:10.1088/1741-2552/aace8c): F1 = 8, D = 2, F2 = 16, temporal
   kernel 80 samples (0.5 s), dropout 0.5. Primary model of the confirmatory tests.
 - **ShallowConvNet** (Schirrmeister et al. 2017, doi:10.1002/hbm.23730; braindecode `ShallowFBCSPNet`):
