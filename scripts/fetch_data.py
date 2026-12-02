@@ -25,6 +25,8 @@ PINNED_FILE = Path(__file__).resolve().parents[1] / "requirements-paper.txt"
 # packages whose version changes numbers or breaks private API use: mismatch is an error
 STRICT = ("mne",)
 PHYSIONET_RUNS = ("R04", "R06", "R08", "R10", "R12", "R14")
+# downloaded too, not required by the preflight: R01 (rest, eyes open) for scripts/smr_analysis.py
+OPTIONAL_RUNS = ("R01",)
 BNCI_FILES = {
     "bci_iv_2a": ("A{:02d}T.mat", "A{:02d}E.mat"),
     "bci_iv_2b": ("B{:02d}T.mat", "B{:02d}E.mat"),
@@ -111,7 +113,7 @@ def download_bnci() -> None:
 def download_physionet(path: str) -> None:
     import mne
 
-    runs = [int(r[1:]) for r in PHYSIONET_RUNS]
+    runs = [int(r[1:]) for r in (*OPTIONAL_RUNS, *PHYSIONET_RUNS)]
     Path(path).mkdir(parents=True, exist_ok=True)
     for s in range(1, N_PHYSIONET + 1):
         mne.datasets.eegbci.load_data(s, runs, path=path, update_path=False)
@@ -148,6 +150,11 @@ def main(argv=None) -> int:
         n, problems = physionet_status(a.data_dir or a.physionet_dir)
         print(f"PhysioNet: {n} subjects with runs {list(PHYSIONET_RUNS)}")
         errors += problems
+        n_opt, _ = physionet_status(a.data_dir or a.physionet_dir, runs=OPTIONAL_RUNS)
+        if n_opt < n:
+            print(f"WARNING: only {n_opt} subjects have {list(OPTIONAL_RUNS)} (rest run, needed only "
+                  "by "
+                  "scripts/smr_analysis.py; make paper-fetch downloads it)")
     for e in errors:
         print(f"ERROR: {e}")
     print("preflight OK" if not errors else f"preflight: {len(errors)} problem(s)")

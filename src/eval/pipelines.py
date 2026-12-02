@@ -236,8 +236,65 @@ class HeogLDA:
         return self.clf.predict_proba(self._feat(X))
 
 
+# Filter bank of Ang et al. 2008 (nine 4 Hz bands, 4-40 Hz); the mu/beta variant keeps the bands
+# inside the 7-30 Hz pass band of the default unified configs.
+FBCSP_BANDS = tuple((lo, lo + 4.0) for lo in range(4, 40, 4))
+FBCSP_BANDS_MU_BETA = tuple((lo, lo + 4.0) for lo in range(8, 32, 4))
+
+
+class FBCSP:
+    """
+    Filter Bank CSP (Ang et al. 2008, IJCNN, doi:10.1109/IJCNN.2008.4634130; on BCI IV 2a/2b:
+    Ang et al. 2012, Front Neurosci 6, doi:10.3389/fnins.2012.00039): each epoch is band-pass
+    filtered per band (Butterworth, zero phase, within the epoch only, so no information crosses
+    trials), CSP per band (MNE, Ledoit-Wolf, log-variance), the ``k_best`` features with the highest
+    mutual information with the class (MIBIF without the CSP-pair rule, since MNE orders components
+    by mutual information), shrinkage LDA. Validation data is unused. Multi-class through MNE CSP.
+    """
+
+    uses_val = False
+
+    def __init__(self, seed: int = 0, sfreq: float = 160.0, bands=FBCSP_BANDS,
+                 n_components: int = 6, k_best: int = 8, order: int = 4):
+        # n_components=6 like csp_lda: with 4 of 6 channels MNE's multi-class CSP lost class
+        # information on synthetic 4-class data (30% vs 100%), see tests/test_fbcsp_and_history.py
+        self.seed, self.sfreq, self.bands = seed, sfreq, tuple(bands)
+        self.n_components, self.k_best, self.order = n_components, k_best, order
+
+    def _bank(self, X):
+        from scipy.signal import butter, sosfiltfilt
+        nyq = self.sfreq / 2
+        out = []
+        for lo, hi in self.bands:
+            sos = butter(self.order, [lo, min(hi, 0.99 * nyq)], btype="band", fs=self.sfreq,
+                         output="sos")
+            out.append(sosfiltfilt(sos, X.astype(np.float64), axis=-1))
+        return out
+
+    def _features(self, X):
+        return np.hstack([csp.transform(xb) for csp, xb in zip(self.csps_, self._bank(X))])
+
+    def fit(self, X_tr, y_tr, X_val=None, y_val=None):
+        from mne.decoding import CSP
+        from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+        from sklearn.feature_selection import mutual_info_classif
+        k = min(self.n_components, X_tr.shape[1])
+        self.csps_ = [CSP(n_components=k, reg="ledoit_wolf", log=True).fit(xb, y_tr)
+                      for xb in self._bank(X_tr)]
+        F = np.hstack([c.transform(xb) for c, xb in zip(self.csps_, self._bank(X_tr))])
+        mi = mutual_info_classif(F, y_tr, random_state=self.seed)
+        self.selected_ = np.argsort(mi)[::-1][:min(self.k_best, F.shape[1])]
+        lda = LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")
+        self.clf_ = lda.fit(F[:, self.selected_], y_tr)
+        self.classes_ = self.clf_.classes_
+        return self
+
+    def predict_proba(self, X):
+        return self.clf_.predict_proba(self._features(X)[:, self.selected_])
+
+
 def make_registry(epochs: int = 50, device=None, log_every: int = 0, patience: int | None = None,
-                  weight_decay: float = 0.0) -> dict:
+                  weight_decay: float = 0.0, sfreq: float = 160.0) -> dict:
     """Deep pipelines get ``epochs`` (maximum), early-stopping ``patience`` and L2 ``weight_decay``
     (Adam); defaults reproduce the earlier runs (all epochs, no weight decay)."""
     kw = dict(epochs=epochs, device=device, log_every=log_every, patience=patience,
@@ -254,4 +311,7 @@ def make_registry(epochs: int = 50, device=None, log_every: int = 0, patience: i
         "csp_lda_k2": lambda seed: SklearnPipeline("csp_lda", seed, n_components=2),
         "csp_lda_k4": lambda seed: SklearnPipeline("csp_lda", seed, n_components=4),
         "heog_lda": lambda seed: HeogLDA(seed=seed),
+        # filter bank CSP: all nine bands (wide-band configs) or the mu/beta bands (7-30 Hz)
+        "fbcsp": lambda seed: FBCSP(seed=seed, sfreq=sfreq),
+        "fbcsp_mu_beta": lambda seed: FBCSP(seed=seed, sfreq=sfreq, bands=FBCSP_BANDS_MU_BETA),
     }

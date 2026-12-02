@@ -96,7 +96,8 @@ def run_nlnso(
 def collect_history(history: list, pipe, **tags) -> None:
     h = getattr(pipe, "history_", None)
     if h is not None:
-        history.append(h.assign(best_epoch=pipe.best_epoch_, **tags))
+        history.append(h.assign(best_epoch=pipe.best_epoch_,
+                                stopped_epoch=getattr(pipe, "stopped_epoch_", None), **tags))
 
 
 def aggregate_trials(trial_rows) -> tuple[pd.DataFrame, pd.DataFrame]:

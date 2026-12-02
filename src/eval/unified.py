@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.datasets.contract import UnifiedData
-from src.eval.nlnso import aggregate_trials, nlnso_splits, predicted_labels
+from src.eval.nlnso import aggregate_trials, collect_history, nlnso_splits, predicted_labels
 
 MODES = ("within", "cross", "pooled")
 
@@ -126,6 +126,7 @@ def cap_trials_per_subject(uid: np.ndarray, y: np.ndarray, mask: np.ndarray, n_m
 def run_unified(data: UnifiedData, mode: str, make_pipeline: Callable[[int], object], name: str, *,
                 seeds=(0,), log: Callable[[str], None] | None = None,
                 max_train_trials_per_subject: int | None = None, store=None,
+                history: list | None = None,
                 **split_kw) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Train/evaluate over ``unified_splits``. Pipelines have ``fit(X_tr, y_tr, X_val, y_val)`` and
@@ -149,6 +150,8 @@ def run_unified(data: UnifiedData, mode: str, make_pipeline: Callable[[int], obj
             m_fit = cap_trials_per_subject(uid, data.y, m_tr, max_train_trials_per_subject, seed)
             pipe = make_pipeline(seed)
             pipe.fit(data.X[m_fit], data.y[m_fit], data.X[m_va], data.y[m_va])
+            if history is not None:   # per-epoch curves of deep models (training diagnostics)
+                collect_history(history, pipe, pipeline=name, fold=fold, seed=seed)
             proba = pipe.predict_proba(data.X[m_te])
             if log:
                 log(f"[{name}] {mode} fold {fold} seed {seed}: "

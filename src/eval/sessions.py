@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from src.datasets.contract import UnifiedData
-from src.eval.nlnso import aggregate_trials, predicted_labels
+from src.eval.nlnso import aggregate_trials, collect_history, predicted_labels
 
 # competition split; the dataset name keys a protocol definition here, not a preprocessing branch
 SESSION_SPLITS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
@@ -66,6 +66,7 @@ def run_cross_session(
     val_split: str = "random",
     log: Callable[[str], None] | None = None,
     store=None,
+    history: list | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Per subject: fit on ``train_sessions``, predict ``test_sessions`` once. Pipelines that select a
@@ -111,6 +112,8 @@ def run_cross_session(
             else:
                 fit_idx, val_idx = idx_tr, idx_tr[:0]
             pipe.fit(data.X[fit_idx], data.y[fit_idx], data.X[val_idx], data.y[val_idx])
+            if history is not None:   # per-epoch curves of deep models (training diagnostics)
+                collect_history(history, pipe, pipeline=name, subject=u, seed=seed)
             proba = pipe.predict_proba(data.X[m_te])
             if log:
                 log(

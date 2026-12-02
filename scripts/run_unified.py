@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import pickle
+import re
 import sys
 import time
 from pathlib import Path
@@ -266,7 +267,8 @@ def main(argv=None):
     if a.deterministic:
         set_deterministic()
     reg = make_registry(epochs=a.epochs, log_every=a.log_every, device=a.device,
-                        patience=a.patience, weight_decay=a.weight_decay)
+                        patience=a.patience, weight_decay=a.weight_decay,
+                        sfreq=float(next(iter(data.values())).info["sfreq"]))
     banner("3/3 EVALUATION (subject-wise folds; test subjects never seen in training or model "
            "selection)" if a.mode != "session" else
            "3/3 EVALUATION (within subject: train sessions -> test sessions, test session never in "
@@ -286,14 +288,29 @@ def main(argv=None):
         """--resume: finished (fold, seed) units of this part are kept and reused after a crash."""
         return fold_store(out, label, run_hash) if a.resume else None
 
+    def save_history(label: str, hist: list) -> None:
+        """Per-epoch curves of deep models -> OUT/history/<label>.csv (merged over --resume runs)."""
+        if not hist:
+            return
+        f = out / "history" / (re.sub(r"[^A-Za-z0-9_.-]", "_", label) + ".csv")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        df = pd.concat(hist, ignore_index=True)
+        if f.exists():
+            keys = [c for c in ("pipeline", "fold", "subject", "seed", "epoch") if c in df]
+            df = pd.concat([pd.read_csv(f), df], ignore_index=True)
+            df = df.drop_duplicates(keys, keep="last")
+        df.to_csv(f, index=False)
+
     def within(p, n, d):
         codes, uniq = pd.factorize(d.meta.subject_uid)       # run_nlnso wants int subject ids
         n_outer = a.n_outer if 0 < a.n_outer < len(uniq) else len(uniq)
         log.info("-> %s on %s: %d subjects, %d trials, %d folds", p, n, len(uniq), len(d.y),
                  n_outer)
+        hist = []
         per, tr = run_nlnso(d.X, d.y, codes, reg[p], f"{p}|{n}", n_outer=n_outer,
                             seeds=tuple(a.seeds), val_frac=a.val_frac, min_val=a.min_val_subjects,
-                            log=log_, store=store(f"{p}|{n}"))
+                            log=log_, store=store(f"{p}|{n}"), history=hist)
+        save_history(f"{p}|{n}", hist)
         # codes are run-local; subject_uid makes runs pairable
         per["subject_uid"], tr["subject_uid"] = uniq[per.subject], uniq[tr.subject]
         return per, tr
@@ -302,9 +319,11 @@ def main(argv=None):
         train_s, test_s = session_split[n]
         log.info("-> %s on %s: sessions %s -> %s, %d subjects", p, n, list(train_s), list(test_s),
                  d.meta.subject_uid.nunique())
+        hist = []
         per, tr = run_cross_session(d, reg[p], f"{p}|{n}", train_s, test_s, seeds=tuple(a.seeds),
                                     val_frac=a.val_frac, val_split=a.session_val, log=log_,
-                                    store=store(f"{p}|{n}"))
+                                    store=store(f"{p}|{n}"), history=hist)
+        save_history(f"{p}|{n}", hist)
         per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
         return per, tr
 
@@ -333,10 +352,14 @@ def main(argv=None):
                 kw["stratify"] = a.stratify
 
             def cross_subject():
-                return run_unified(pooled, a.mode, reg[p], p, seeds=tuple(a.seeds),
-                                   n_outer=a.n_outer, val_frac=a.val_frac, min_val=a.min_val_subjects,
-                                   max_train_trials_per_subject=a.train_trials_per_subject, log=log_,
-                                   store=store(f"{p}|{a.mode}"), **kw)
+                hist = []
+                res = run_unified(pooled, a.mode, reg[p], p, seeds=tuple(a.seeds),
+                                  n_outer=a.n_outer, val_frac=a.val_frac,
+                                  min_val=a.min_val_subjects,
+                                  max_train_trials_per_subject=a.train_trials_per_subject, log=log_,
+                                  store=store(f"{p}|{a.mode}"), history=hist, **kw)
+                save_history(f"{p}|{a.mode}", hist)
+                return res
             per, tr = unit(f"{p}|{a.mode}", cross_subject)
             per["dataset"] = per.subject.str.split(":").str[0]
             tr["dataset"] = tr.subject.str.split(":").str[0]

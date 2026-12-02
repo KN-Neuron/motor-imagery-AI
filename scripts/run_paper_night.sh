@@ -23,6 +23,7 @@
 #   multiclass  full classification: 2a and PhysioNet 4 classes, PhysioNet -> 2a on 3 shared classes,
 #            binary vs full on 2a through ITR and kappa
 #   typing   ITR and typing speed with the BrainBoard speller per model (scripts/typing_cost.py)
+#   smr      resting-state SMR predictor (PhysioNet R01) vs per-subject accuracy (descriptive)
 #   window   window ablation: 0-4 s vs 0.5-4 s after the cue (lateral visual cue in PhysioNet,
 #            central cue in 2a/2b) on within PhysioNet, LOSO 2a/2b and session 2a/2b
 #   window_compare  each window0 run vs its 0.5-4 s baseline, per protocol and model
@@ -66,7 +67,7 @@ if [ "${PROFILE:-full}" = lean ]; then
   NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
 fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet compare norm norm_compare window window_compare multiclass typing confirm}"
+PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare norm norm_compare window window_compare multiclass typing confirm}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PATIENCE="${PATIENCE-10}"
@@ -286,6 +287,15 @@ for phase in $PHASES; do
         --n-outer 0 --min-val-subjects 2
       # shellcheck disable=SC2086
       unified window0_session bipolar3_window0 --mode session --datasets $BNCI --pipelines $PIPES ;;
+    smr)
+      # resting-state SMR predictor (R01) vs per-subject accuracy; descriptive, needs DATA_DIR with R01
+      if [ -n "$DATA_DIR" ]; then
+        run smr_analysis python scripts/smr_analysis.py --data-dir "$DATA_DIR" \
+          --runs "within=$ROOT/within_bipolar3_highpass_physionet" "handsfeet=$ROOT/hands_feet_control" \
+          --out "$ROOT/smr"
+      else
+        echo "##### smr skipped: DATA_DIR (PhysioNet EDF) is not set"
+      fi ;;
     handsfeet)
       if [ -n "$DATA_DIR" ]; then
         # shellcheck disable=SC2086
