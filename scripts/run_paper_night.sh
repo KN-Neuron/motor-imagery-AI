@@ -8,6 +8,8 @@
 #            (none vs regression) and in the wide band 0.5-30 Hz (none, highpass, regression),
 #            EOG-only control
 #   within   cross-subject inside each dataset (PhysioNet 5 folds, 2a/2b leave-one-subject-out)
+#   exclusions  PhysioNet subject-exclusion sensitivity (none / extended vs koellod2023), classical
+#            models only (PIPES_EXCL), within PhysioNet, descriptive comparison
 #   cross    train PhysioNet -> test 2a / 2b
 #   pooled   all datasets pooled, folds stratified by dataset, with and without a per-subject trial cap
 #   eog      EOG-only classifier on its own (scripts/run_eog_control.py): 0.5-30 and 7-30 Hz, each within
@@ -64,7 +66,7 @@ if [ "${PROFILE:-full}" = lean ]; then
   NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
 fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within cross pooled eog handsfeet compare norm norm_compare window window_compare multiclass typing confirm}"
+PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet compare norm norm_compare window window_compare multiclass typing confirm}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PATIENCE="${PATIENCE-10}"
@@ -74,6 +76,7 @@ PIPES22="${PIPES22:-csp_lda_k4 ts_lr eegnet shallow}"
 PIPES4="${PIPES4:-csp_lda ts_lr eegnet shallow}"
 PIPES_NORM="${PIPES_NORM:-csp_lda_k2 ts_lr eegnet}"
 NORM_DL="${NORM_DL-}"
+PIPES_EXCL="${PIPES_EXCL:-csp_lda_k2 ts_lr}"
 NORM_VARIANTS="${NORM_VARIANTS:-none ea zscore_calib ea_calib}"
 REG=""
 [ -n "$PATIENCE" ] && REG="$REG --patience $PATIENCE"
@@ -172,6 +175,19 @@ for phase in $PHASES; do
         # shellcheck disable=SC2086
         unified "within_${cfg}_bnci" "$cfg" --mode within --datasets $BNCI --pipelines $PIPES \
           --n-outer 0 --min-val-subjects 2
+      done ;;
+    exclusions)
+      # does the exclusion list change the PhysioNet result? baseline = within_bipolar3_highpass_physionet
+      for v in none extended; do
+        # shellcheck disable=SC2086
+        unified "within_physionet_excl_$v" "bipolar3_highpass_excl_$v" --mode within \
+          --datasets physionet --pipelines $PIPES_EXCL --n-outer 5
+      done
+      for p in $PIPES_EXCL; do
+        run "compare_exclusions_$p" python scripts/compare_unified.py \
+          --runs "koellod=$ROOT/within_bipolar3_highpass_physionet" \
+                 "none=$ROOT/within_physionet_excl_none" "extended=$ROOT/within_physionet_excl_extended" \
+          --pipelines "$p" --reference "koellod:$p" --out "$ROOT/compare_exclusions_$p"
       done ;;
     cross)
       for t in bci_iv_2a bci_iv_2b; do

@@ -41,7 +41,7 @@ def _opt(cmd, name):
 def test_matrix_is_well_formed(tmp_path):
     cmds = _dry(tmp_path)
     unified = [c for c in cmds if c[1] == "scripts/run_unified.py"]
-    assert len(unified) == 17 + 21 + 3      # + normalization ablation + window ablation
+    assert len(unified) == 17 + 21 + 3 + 2  # + normalization + window + exclusion sensitivity
     cfgs = [_opt(c, "--config")[0] for c in unified if _opt(c, "--mode") == ["session"]]
     # highpass equals none at 7-30 Hz: in session mode only as the z-score baseline of the
     # normalization ablation, never in an EOG comparison
@@ -77,7 +77,11 @@ def test_matrix_is_well_formed(tmp_path):
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
     # 3 per model (4 models) + within_bnci per model (4) + binary vs full
     # + 5 protocols x 3 models (normalization)
-    assert len(compare) == 3 * 4 + 4 + 1 + 5 * 3 + 3 * 4   # + window: 3 protocols x 4 models
+    # + window: 3 protocols x 4 models, + exclusions: 2 classical models
+    assert len(compare) == 3 * 4 + 4 + 1 + 5 * 3 + 3 * 4 + 2
+    excl = [c for c in unified if "excl_" in _opt(c, "--config")[0]]
+    assert len(excl) == 2 and all(_opt(c, "--datasets") == ["physionet"] for c in excl)
+    assert all(_opt(c, "--pipelines") == ["csp_lda_k2", "ts_lr"] for c in excl)
     for c in compare:                                       # compare reads only runs of the matrix
         labels = []
         for spec in _opt(c, "--runs"):
