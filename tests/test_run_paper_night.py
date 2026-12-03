@@ -74,6 +74,9 @@ def test_matrix_is_well_formed(tmp_path):
     assert len(hf) == (1 if os.environ.get("DATA_DIR") else 0)
     for c in typing:
         assert all(spec.split("=", 1)[1] in outs for spec in _opt(c, "--runs"))
+    resid = [c for c in cmds if c[1] == "scripts/eog_residual_test.py"]
+    assert len(resid) == 4 and all(_opt(c, "--eeg-run")[0] in outs for c in resid)
+    assert all(_opt(c, "--eog-run") == [str(tmp_path / "paper" / "eog_control")] for c in resid)
     compare = [c for c in cmds if c[1] == "scripts/compare_unified.py"]
     # 3 per model (5 models incl. fbcsp_mu_beta) + within_bnci per model (5) + binary vs full
     # + 5 protocols x 3 models (normalization) + window: 3 protocols x 5 models

@@ -145,8 +145,11 @@ Kolejność według zysku dla głównej tezy (zakłócenie oczne i uczciwa ewalu
       DOI do weryfikacji w Crossref) i mapy istotności EEGNet; czołowe vs ruchowe w konfiguracji „84%” i po regresji.
 - [ ] **5.4 Inne metody usuwania oka**: ICA z automatycznym oznaczaniem składowych ocznych (np. ICLabel),
       ASR, regresja; czy wniosek nie zależy od metody.
-- [ ] **5.5 Test „ile zostaje po odjęciu oka”**: czy EEG przewiduje klasę ponad predykcję z EOG (predykcja EOG
+- [x] **5.5 Test „ile zostaje po odjęciu oka”**: czy EEG przewiduje klasę ponad predykcję z EOG (predykcja EOG
       jako zmienna kontrolna albo test warunkowej niezależności); poszlaka zamieniona w wynik ilościowy.
+      Zrobione: `scripts/eog_residual_test.py` (LRT regresji logistycznej per osoba, suma χ² po osobach,
+      test odwrotny), faza `residual` w skrypcie nocnym, METHODS 5.5. Wymaga per_trial z kolumnami
+      `session`, `trial` (stare przebiegi uruchomić ponownie z `--resume`).
 - [ ] **5.6 Nowoczesne modele**: ATCNet, EEG-Conformer, EEG-TCNet oraz modele pretrenowane (LaBraM, EEGPT;
       w braindecode jest moduł EEGPT, wag i licencji nie sprawdzono); czy duże modele też uczą się oka.
 - [ ] **5.7 Scenariusz bliski online**: filtr przyczynowy, normalizacja z pierwszych prób, decyzja w przesuwanym

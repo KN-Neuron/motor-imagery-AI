@@ -24,9 +24,12 @@ def eog_features(
     tmax: float = 4.0,
     band: tuple[float, float] = (0.5, 30.0),
     classes=CLASS_NAMES,
-) -> tuple[np.ndarray, np.ndarray]:
+    return_trials: bool = False,
+):
     """(features (n_trials, 2 * n_eog), y) for the cues of ``classes`` in one record; y = index in
-    ``classes`` (default 0 left, 1 right)."""
+    ``classes`` (default 0 left, 1 right). ``return_trials=True`` adds a third element, the
+    ``trial`` ids of the kept epochs (column ``trial`` of ``rec.trials``, the same ids the EEG
+    pipeline writes to ``meta``), so EOG and EEG predictions can be paired trial by trial."""
     if "eog" not in rec.raw.get_channel_types():
         raise ValueError(f"{rec.dataset} S{rec.subject:02d}: record has no EOG channels")
     raw = rec.raw.copy().pick("eog")
@@ -50,7 +53,21 @@ def eog_features(
     x = ep.get_data()
     # log variance and mean (in 10 uV units, keeps LR well scaled) per EOG channel
     feats = np.hstack([np.log(x.var(2)), x.mean(2) * 1e5])
-    return feats, (events[ep.selection, 2] - 1).astype(np.int64)
+    y = (events[ep.selection, 2] - 1).astype(np.int64)
+    if not return_trials:
+        return feats, y
+    # rec.trials has one row per cue annotation of ANY class, in time order (as in the EEG
+    # pipeline); the class events above are the rows whose description is in ``classes``
+    from src.datasets.pipeline import _EVENT_ID
+    all_ev, _ = mne.events_from_annotations(
+        raw, event_id={c: k for c, k in _EVENT_ID.items() if c in present}, verbose=False
+    )
+    if len(all_ev) != len(rec.trials):
+        raise ValueError(f"{rec.dataset} S{rec.subject:02d}: {len(all_ev)} cue annotations but "
+                         f"{len(rec.trials)} rows in trials")
+    idx = np.flatnonzero(np.isin(all_ev[:, 2], [_EVENT_ID[c] for c in classes]))
+    trial = rec.trials["trial"].to_numpy(dtype=int)[idx[ep.selection]]
+    return feats, y, trial
 
 
 def run_eog_control(
@@ -74,26 +91,32 @@ def run_eog_control(
     by_subject: dict[str, list[RawRecord]] = {}
     for r in records:
         by_subject.setdefault(f"{r.dataset}:{r.subject:02d}", []).append(r)
-    rows = []
+    rows, keys = [], []
     for uid, recs in by_subject.items():
         parts = {"train": [], "test": []}
         for r in recs:
             s = str(r.session)
             role = "train" if s in train_sessions else "test" if s in test_sessions else None
             if role:
-                parts[role].append(eog_features(r, tmin, tmax, band, classes))
+                f, y, t = eog_features(r, tmin, tmax, band, classes, return_trials=True)
+                parts[role].append((f, y, np.full(len(y), s, dtype=object), t))
         if not parts["train"] or not parts["test"]:
             continue
-        Xtr, ytr = (np.concatenate(v) for v in zip(*parts["train"]))
-        Xte, yte = (np.concatenate(v) for v in zip(*parts["test"]))
+        Xtr, ytr, _, _ = (np.concatenate(v) for v in zip(*parts["train"]))
+        Xte, yte, ses_te, tri_te = (np.concatenate(v) for v in zip(*parts["test"]))
         clf = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(Xtr, ytr)
         proba = clf.predict_proba(Xte)
         pred = clf.classes_[proba.argmax(1)]   # labels, also if a class is missing in training
         for yt, p, pr in zip(yte, pred, proba[:, -1]):
             rows.append((name, uid, 0, 0, int(yt), int(p), float(pr)))
+        keys += list(zip(ses_te, tri_te.astype(int)))
     if not rows:
         raise ValueError("no subject has both train and test sessions with EOG")
-    return aggregate_trials(rows)
+    per, trials = aggregate_trials(rows)
+    # trial ids (session, trial) for pairing with EEG predictions (scripts/eog_residual_test.py)
+    trials["session"] = [str(k[0]) for k in keys]
+    trials["trial"] = [int(k[1]) for k in keys]
+    return per, trials
 
 
 class _EogLR:

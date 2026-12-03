@@ -139,6 +139,20 @@ the frontal signal reflects horizontal gaze, the proxy should decode left/right 
 hands/feet, while the motor-channel model decodes both. F7 and F8 also record frontal EEG and slow
 cortical potentials, so a positive result supports the ocular explanation without proving it.
 
+**5.5 EEG beyond EOG** (`scripts/eog_residual_test.py`, session protocol, binary 2a/2b). Accuracy
+differences between models cannot say whether the EEG decoder uses information that the eye channels
+do not carry. Per subject, on the test-session trials, the held-out probabilities of the EEG model
+(mean over seeds) and of the EOG-only classifier (5.1, same split) are paired by trial and enter two
+logistic regressions: y ~ logit(p_EOG) and y ~ logit(p_EOG) + logit(p_EEG). The likelihood-ratio
+statistic is χ² with 1 df under "the EEG prediction adds nothing given the EOG prediction" (Wilks
+1938, doi:10.1214/aoms/1177732360); subjects are independent, so the sum over subjects is χ² with as
+many df under the global null. The reverse test (EOG given EEG) is reported too. Effect sizes: the
+EEG coefficient and the deviance explained by the EEG term in bits per trial. Run for the EEG models
+without and with EOG regression, at 7-30 Hz and 0.5-30 Hz. Caveats: the test is conditional on the
+EOG-only classifier, so eye information that this classifier misses (e.g. features other than the
+log-variance and mean of the EOG channels) can still appear as "EEG beyond EOG"; both regressions are
+fitted on the same trials they evaluate (in-sample, as the LR test requires). Descriptive.
+
 ## 6. Statistics
 
 Pre-specified before the runs (`docs/paper/HYPOTHESES.md`, `scripts/confirmatory_tests.py`): four

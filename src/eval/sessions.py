@@ -85,7 +85,9 @@ def run_cross_session(
         )
     if val_split not in ("random", "tail"):
         raise ValueError(f"val_split must be 'random' or 'tail', got {val_split!r}")
-    rows = []
+    rows, keys = [], []   # keys: (session, trial) of every row, for trial-level pairing
+    trial_id = (data.meta["trial"].to_numpy(dtype=int) if "trial" in data.meta
+                else np.arange(len(data.y)))
     for u in pd.unique(uid):
         m_tr = (uid == u) & np.isin(session, list(train_sessions))
         m_te = (uid == u) & np.isin(session, list(test_sessions))
@@ -98,11 +100,13 @@ def run_cross_session(
                 )
             continue
         idx_tr = np.flatnonzero(m_tr)
+        te_keys = list(zip(session[m_te], trial_id[m_te]))
         for seed in seeds:
             key = f"{u}_seed{seed}"
             cached = store.get(key) if store is not None else None
             if cached is not None:   # finished earlier (store: src.eval.resume.FoldStore)
                 rows.extend(cached)
+                keys.extend(te_keys)
                 continue
             pipe = make_pipeline(seed)
             if getattr(pipe, "uses_val", True):
@@ -123,8 +127,12 @@ def run_cross_session(
             unit = [(name, u, 0, seed, int(yt), int(p), float(pr))
                     for yt, p, pr in zip(data.y[m_te], predicted_labels(pipe, proba), proba[:, -1])]
             rows.extend(unit)
+            keys.extend(te_keys)
             if store is not None:
                 store.put(key, unit)
     if not rows:
         raise ValueError(f"[{name}] no subject has both train and test sessions")
-    return aggregate_trials(rows)
+    per, trials = aggregate_trials(rows)
+    trials["session"] = [str(k[0]) for k in keys]
+    trials["trial"] = [int(k[1]) for k in keys]
+    return per, trials

@@ -75,7 +75,8 @@ zapytaj użytkownika zamiast zgadywać.
 5. **5.10 Statystyka dla „brak różnicy”.** Testy równoważności TOST na parach osób z granicą podaną w configu
    (np. ±2 pp; granicę ustala użytkownik, zapytaj), w `src/eval/stats.py` i jako opcja `compare_unified.py`;
    opcjonalnie model mieszany z osobą jako efektem losowym (statsmodels po sprawdzeniu).
-6. **5.5 Test „ile zostaje po odjęciu oka”.** Czy EEG przewiduje klasę ponad predykcję z EOG: np. regresja
+6. **5.5 Test „ile zostaje po odjęciu oka”.** ZROBIONE (`scripts/eog_residual_test.py`, faza `residual`),
+   pomiń. Opis pierwotny: czy EEG przewiduje klasę ponad predykcję z EOG: np. regresja
    logistyczna na wyjściu modelu EEG z predykcją EOG-only jako zmienną kontrolną, albo test warunkowej
    niezależności; per osoba, w protokole sesyjnym 2a/2b, gdzie jest prawdziwe EOG. Uzasadnij metodę źródłem.
 7. **5.11 Wrażliwość na podział.** `--split-seed` w `run_unified` (dziś foldy mają stałe ziarno), faza powtarzająca

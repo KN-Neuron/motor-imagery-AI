@@ -17,6 +17,9 @@
 #   handsfeet  natural control in PhysioNet: eye proxy on left/right vs hands/feet runs
 #            (scripts/run_hands_feet_control.py, CPU, needs DATA_DIR with runs 4/6/8/10/12/14)
 #   compare  paired tests and tables over the runs above (scripts/compare_unified.py)
+#   residual  does the EEG model predict the class beyond the EOG-only prediction? trial-level
+#            likelihood-ratio test per subject on the session runs (scripts/eog_residual_test.py,
+#            binary 2a/2b, descriptive)
 #   norm     normalization / alignment ablation (none, Euclidean Alignment, z-score and EA from the
 #            first 20 trials only) on within / cross / pooled / session protocols
 #   norm_compare  each variant vs the z-score baseline, per protocol and model
@@ -67,7 +70,7 @@ if [ "${PROFILE:-full}" = lean ]; then
   NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
 fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare norm norm_compare window window_compare multiclass typing confirm}"
+PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare residual norm norm_compare window window_compare multiclass typing confirm}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PATIENCE="${PATIENCE-10}"
@@ -314,6 +317,13 @@ for phase in $PHASES; do
       else
         echo "##### handsfeet skipped: DATA_DIR (PhysioNet EDF) is not set"
       fi ;;
+    residual)
+      # EEG beyond EOG, trial by trial, against the EOG-only classifier of the same session split
+      for v in no_eog regression_eog wb_no_eog wb_regression_eog; do
+        run "eog_residual_$v" python scripts/eog_residual_test.py \
+          --eeg-run "$ROOT/session_bipolar3_$v" --eog-run "$ROOT/eog_control" \
+          --out "$ROOT/eog_residual_$v"
+      done ;;
     confirm)
       run confirmatory python scripts/confirmatory_tests.py --root "$ROOT" --out "$ROOT/confirmatory" ;;
     window_compare)
