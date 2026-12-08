@@ -1,0 +1,23 @@
+# Full classification on 22 shared channels. BCI IV 2a: 4 classes (left hand, right hand, feet, tongue;
+# chance 25%). PhysioNet (override): 4 classes from the imagery runs, left / right fist (R04, R08, R12)
+# and both fists / both feet (R06, R10, R14). The class sets differ, so use per-dataset modes only
+# (within, session); for transfer and pooling use common22_3class.yaml. BCI IV 2b has only 2 classes.
+dataset:
+  montage: common22
+  reference: native
+  eog: regression_eog         # 2a; PhysioNet uses regression_proxy (override below)
+  eog_fit: calibration
+  band: [7.0, 30.0]
+  causal: false
+  sfreq: 160.0
+  tmin: 0.5
+  tmax: 4.0
+  normalization: zscore_subject_channel
+  reject_artifacts: false
+  keep_boundaries: true        # filter each run separately (no filtering across run joins)
+  classes: [left_hand, right_hand, feet, tongue]
+dataset_overrides:
+  physionet:
+    eog: regression_proxy
+    classes: [left_hand, right_hand, both_fists, feet]
+    physionet_runs: [R04, R06, R08, R10, R12, R14]

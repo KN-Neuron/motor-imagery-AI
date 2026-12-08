@@ -79,3 +79,14 @@ def test_within_subject_cv_detects_signal_and_chance():
     assert np.mean(list(within_subject_cv(X, y, s, "csp_lda").values())) > 0.8
     rng = np.random.RandomState(1)
     assert abs(np.mean(list(within_subject_cv(X, rng.permutation(y), s, "csp_lda").values())) - 0.5) < 0.2
+
+
+def test_mean_ci_t_interval_for_small_n_bootstrap_for_large():
+    from src.eval.stats import mean_ci
+    a = np.array([.6, .65, .7, .72, .8, .55, .68, .9, .62])
+    lo, hi = mean_ci(a)
+    half = 2.306004 * a.std(ddof=1) / 3          # t(0.975, 8)
+    assert lo == pytest.approx(a.mean() - half, abs=1e-5)
+    assert hi == pytest.approx(a.mean() + half, abs=1e-5)
+    big = np.random.RandomState(0).uniform(.5, .9, 60)
+    assert mean_ci(big) == bootstrap_ci(big)

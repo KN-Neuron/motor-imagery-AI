@@ -26,6 +26,8 @@ pyriemann = ">=0.6"
 mne-bids = ">=0.15"
 edfio = ">=0.4"
 tabulate = ">=0.9"
+moabb = ">=1.7"
+rich = ">=13.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"

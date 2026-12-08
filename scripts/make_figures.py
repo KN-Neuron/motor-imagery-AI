@@ -18,7 +18,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.eval.stats import binomial_threshold, bootstrap_ci, holm, paired_wilcoxon  # noqa: E402
+from src.eval.stats import binomial_threshold, holm, mean_ci, paired_wilcoxon  # noqa: E402
 from src.replication.bouchane import ovr_accuracy  # noqa: E402
 
 REF = "eegnet|zscore_subject_channel"
@@ -62,7 +62,7 @@ def fig_overview(runs, out):
     rows = []
     for run, df in runs.items():
         for pipe, g in df.groupby("pipeline"):
-            lo, hi = bootstrap_ci(g.acc.values)
+            lo, hi = mean_ci(g.acc.values)
             rows.append((run, pipe, g.acc.mean(), lo, hi))
     if not rows:
         return None

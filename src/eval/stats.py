@@ -35,12 +35,25 @@ def bootstrap_ci(values, stat=np.mean, n_boot: int = 10000, level: float = 0.95,
     return float(np.quantile(boots, a)), float(np.quantile(boots, 1 - a))
 
 
+def mean_ci(values, level: float = 0.95, small_n: int = 30, **boot_kw):
+    """CI of the mean over subjects. Below ``small_n`` subjects a t interval (the percentile
+    bootstrap covers about 89% instead of 95% at n = 9, simulation in docs/paper/AUDIT.md);
+    from ``small_n`` on the percentile bootstrap, as before."""
+    v = np.asarray(values, float)
+    if len(v) < 2:
+        return float(v.mean()), float(v.mean())
+    if len(v) >= small_n:
+        return bootstrap_ci(v, np.mean, level=level, **boot_kw)
+    half = stats.t.ppf(0.5 + level / 2, len(v) - 1) * v.std(ddof=1) / np.sqrt(len(v))
+    return float(v.mean() - half), float(v.mean() + half)
+
+
 def summarize(acc, n_correct=None, n_trials=None, seed: int = 0) -> dict:
     """Mean/median with bootstrap CIs and fractions above chance-threshold and 70%."""
     acc = np.asarray(acc, float)
     out = {
         "n_subjects": len(acc),
-        "mean": acc.mean(), "mean_ci": bootstrap_ci(acc, np.mean, seed=seed),
+        "mean": acc.mean(), "mean_ci": mean_ci(acc, seed=seed),
         "median": float(np.median(acc)), "median_ci": bootstrap_ci(acc, np.median, seed=seed),
         "q25": float(np.quantile(acc, .25)), "q75": float(np.quantile(acc, .75)),
         "frac_ge_70": float((acc >= 0.70).mean()),
@@ -57,7 +70,65 @@ def paired_wilcoxon(a, b) -> dict:
     if np.allclose(d, 0):
         return {"mean_diff": 0.0, "p": 1.0, "diff_ci": (0.0, 0.0)}
     res = stats.wilcoxon(a, b)
-    return {"mean_diff": float(d.mean()), "p": float(res.pvalue), "diff_ci": bootstrap_ci(d)}
+    return {"mean_diff": float(d.mean()), "p": float(res.pvalue), "diff_ci": mean_ci(d)}
+
+
+def n_correct_for_test(n_correct_mean) -> np.ndarray:
+    """
+    Integer correct count for the per-subject binomial test when ``n_correct`` is a mean over seeds.
+    Rule: round DOWN, so a fractional correct trial never counts in the subject's favour (the test
+    stays conservative). ``make_report.py`` keeps its own historical rounding.
+    """
+    return np.floor(np.asarray(n_correct_mean, float) + 1e-9).astype(int)
+
+
+def rank_biserial_paired(a, b) -> float:
+    """
+    Matched-pairs rank-biserial correlation, the effect size of the Wilcoxon signed-rank test:
+    (sum of ranks of positive differences - sum for negative) / total rank sum, zero differences
+    dropped (Kerby 2014, Comprehensive Psychology 3, 11.IT.3.1, doi:10.2466/11.IT.3.1).
+    Range -1..1; positive: a > b.
+    """
+    d = np.asarray(a, float) - np.asarray(b, float)
+    d = d[~np.isclose(d, 0)]
+    if not len(d):
+        return 0.0
+    r = stats.rankdata(np.abs(d))
+    return float((r[d > 0].sum() - r[d < 0].sum()) / r.sum())
+
+
+def above_chance(acc, chance: float = 0.5) -> dict:
+    """Group-level test that subject accuracies exceed ``chance``: one-sided signed-rank."""
+    acc = np.asarray(acc, float)
+    if np.allclose(acc, chance):
+        return {"median": float(np.median(acc)), "p": 1.0}
+    res = stats.wilcoxon(acc - chance, alternative="greater")
+    return {"median": float(np.median(acc)), "p": float(res.pvalue)}
+
+
+def friedman(wide) -> dict:
+    """Friedman test over the columns (conditions) of a subjects x conditions table without NaN."""
+    cols = [np.asarray(wide[c], float) for c in wide.columns]
+    if len(cols) < 3:
+        raise ValueError("Friedman needs at least 3 conditions")
+    res = stats.friedmanchisquare(*cols)
+    return {"n_subjects": len(cols[0]), "k": len(cols), "chi2": float(res.statistic),
+            "p": float(res.pvalue)}
+
+
+def wolpaw_itr(acc, n_classes: int = 2) -> np.ndarray:
+    """
+    Bits per selection (Wolpaw et al. 2002, Clin Neurophysiol 113:767-791,
+    doi:10.1016/S1388-2457(02)00057-3): log2 N + P log2 P + (1 - P) log2((1 - P) / (N - 1)).
+    Assumes equiprobable classes and errors spread evenly over the wrong classes. Accuracies at or
+    below chance give 0 (the formula is not meaningful there).
+    """
+    p = np.clip(np.asarray(acc, float), 0.0, 1.0)
+    n = float(n_classes)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        bits = (np.log2(n) + np.where(p > 0, p * np.log2(p), 0.0)
+                + np.where(p < 1, (1 - p) * np.log2((1 - p) / (n - 1)), 0.0))
+    return np.where(p > 1.0 / n, bits, 0.0)
 
 
 def holm(pvals: dict[str, float]) -> dict[str, float]:

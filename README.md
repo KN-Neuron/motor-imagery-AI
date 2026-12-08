@@ -26,7 +26,7 @@ All numbers are accuracy on unseen subjects (N = 106), mean over subjects with a
 | Question | Result |
 |---|---|
 | Does the original ~84% reproduce? | Yes, 83.5% (64 channels, 0.5 to 45 Hz). |
-| Where does it come from? | Mostly eye and gaze signal, not motor imagery. Frontal channels F7/F8 below 4 Hz alone give 81.3% (EEGNet). An LDA on F7 and F8 alone gives 77.4%. The cue appears on the left or right of the screen and the dataset has no EOG channel. This evidence is circumstantial. |
+| Where does it come from? | Most likely eye and gaze signal rather than motor imagery. Frontal channels F7/F8 below 4 Hz alone give 81.3% (EEGNet). An LDA on F7 and F8 alone gives 77.4%. The cue appears on the left or right of the screen. The evidence is circumstantial: the dataset has no EOG channel, and F7/F8 also record frontal EEG and slow cortical potentials. |
 | Honest motor imagery accuracy? | **66.6% [64.2, 69.1]** (EEGNet, 21 motor channels, frontal channels regressed out per subject, 7 to 30 Hz, 0.5 to 4 s). 68.8% if the first 0.5 s after the cue is included. |
 | Does executed movement do better? | Only with covariance methods: 69.8% [67.0, 72.4] (Tangent Space + LR) vs 64.5% for imagery. EEGNet does not improve (64.7%). |
 | Does hyperparameter tuning help? | No. Nested tuning gives 66.4% vs 66.6% for EEGNet (40 of 288 grid combinations) and changes the other models by -0.2 to +1.2 pp. |
@@ -75,9 +75,49 @@ make all                             # everything from scratch (GPU, several hou
 
 `scripts/run_all.sh` runs every experiment (phases: `mi mm legacy main replication tuned`), saves training curves, logs, environment and figures, and writes `results/final/REPORT.md`. Select phases with `PHASES="replication"`, point to local EDF files with `DATA_DIR=/path`. Finished models are reused, so an interrupted run can simply be restarted. Without `DATA_DIR`, data is downloaded with kagglehub.
 
+### Paper experiments: PhysioNet + BCI Competition IV 2a / 2b
+
+All three datasets go through one loader (`src/datasets`, details in [`docs/datasets.md`](docs/datasets.md)) and `scripts/run_unified.py`. BNCI files (2a, 2b) are read from `MNE_DATA` (licence CC BY-ND 4.0: never commit them), PhysioNet EDF files from `DATA_DIR`. On a new machine, in this order (both directories outside the repository):
+
+```bash
+make paper-env                                                   # exact versions (requirements-paper.txt)
+make paper-fetch MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb      # BNCI 2a/2b + PhysioNet runs 4/6/8/10/12/14, then check
+make paper-smoke MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb      # tests + whole matrix on 7 subjects, 1 seed, 1 epoch; prints timings
+make paper MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb            # full matrix, seeds 0-4 (run in tmux or with nohup)
+```
+
+Before the full run, freeze the configuration: commit, then `git tag -a paper-frozen-v1 -m "configuration fixed before confirmatory runs"` and push the tag. `make paper` refuses to start without a `paper-frozen-*` tag on HEAD or with modified code in `src`, `scripts`, `configs` (`ALLOW_UNFROZEN=1` overrides; such results are exploratory), and the tag is saved in `run_meta.json` and `env/git.txt`. Window, band and channels were chosen on PhysioNet folds and classical models on 2a/2b were previewed (`results/preview`), so PhysioNet and the classical 2a/2b numbers are exploratory; confirmatory are only results of the frozen configuration not seen before the tag. The four confirmatory hypotheses and their six tests (Holm over the family) are fixed in [`docs/paper/HYPOTHESES.md`](docs/paper/HYPOTHESES.md) and computed by `scripts/confirmatory_tests.py` (phase `confirm`); every other comparison is descriptive.
+
+On one GPU, `JOBS=6 make paper ...` trains six runs at a time (small models leave the card mostly idle; data are cached first, comparisons run afterwards, see `scripts/run_queue.py`), and `PROFILE=lean` keeps seeds 0-2, drops Shallow and runs the normalization ablation with classical models plus EEGNet in LOSO 2a/2b only. Deep models use early stopping (`PATIENCE=10`, best epoch restored) and L2 weight decay (`WEIGHT_DECAY=1e-4`); with `--resume` every finished (fold, seed) is saved, so a crash loses at most one training. `make paper-check` only checks versions and files (no network); the night script runs the same check before starting and stops if anything is missing (`SKIP_PREFLIGHT=1` to override). `make paper-dry` prints every command. A subset: `PHASES="session eog compare" SEEDS=0 DEVICE=mps bash scripts/run_paper_night.sh`. On GPU, install the CUDA build of the pinned torch version before `make paper-env`.
+
+Everything lands in `results/paper/` (one directory per run, `logs/`, `status.tsv`, `env/`). Every run uses `--resume`, so after a crash the same command continues from the last finished (pipeline, dataset). Each run directory holds `per_subject.csv` (with `subject_uid`), `per_trial.csv`, `summary.csv`, `run.log` and `run_meta.json` (git commit, package versions, preprocessing code hash, all settings).
+
+| paper table | protocol | command (one row of the night script) |
+|---|---|---|
+| EOG handling ablation at 7-30 Hz, within subject | train session T -> E (2a), 1-3 -> 4-5 (2b) | `run_unified.py --mode session --config configs/unified/bipolar3_{no_eog,regression_eog}.yaml --datasets bci_iv_2a bci_iv_2b` |
+| EOG handling ablation, wide band 0.5-30 Hz | same | `run_unified.py --mode session --config configs/unified/bipolar3_wb_{no_eog,highpass,regression_eog}.yaml --datasets bci_iv_2a bci_iv_2b` |
+| 22 channels, 2a | same | `run_unified.py --mode session --config configs/unified/common22_regression.yaml --datasets bci_iv_2a --pipelines csp_lda_k4 ts_lr fbcsp_mu_beta eegnet shallow` |
+| full classification, 2a (4 classes) and PhysioNet (4 classes) | session (2a), N-LNSO / LOSO | `run_unified.py --config configs/unified/common22_4class.yaml --mode {session,within} --pipelines csp_lda ts_lr fbcsp_mu_beta eegnet shallow` |
+| transfer on the shared classes (left, right, feet) | train PhysioNet, test 2a | `run_unified.py --config configs/unified/common22_3class.yaml --mode cross --train-dataset physionet --test-dataset bci_iv_2a --datasets physionet bci_iv_2a` |
+| window ablation: 0-4 s vs 0.5-4 s after the cue (lateral cue in PhysioNet, central in 2a/2b) | within, LOSO, session | `run_unified.py --config configs/unified/bipolar3_window0.yaml` against `bipolar3_highpass.yaml` |
+| normalization / alignment ablation | within, cross, pooled, session | `run_unified.py --config configs/unified/bipolar3_norm_{none,ea,zscore_calib,ea_calib}.yaml` against the z-score baseline `bipolar3_highpass.yaml` |
+| ocular leakage control | EOG channels only, same split | `run_unified.py ... --eog-control` (inside any session run) or `run_eog_control.py --out results/paper/eog_control` |
+| cross-subject inside a dataset | N-LNSO (PhysioNet 5 folds), LOSO for 2a / 2b | `run_unified.py --mode within --n-outer 0 --min-val-subjects 2 --datasets bci_iv_2a bci_iv_2b` |
+| cross-dataset transfer | train PhysioNet, test all 2a / 2b subjects | `run_unified.py --mode cross --train-dataset physionet --test-dataset bci_iv_2a --datasets physionet bci_iv_2a` |
+| pooled datasets | N-LNSO, folds stratified by dataset, optional 45 training trials per subject | `run_unified.py --mode pooled --stratify [--train-trials-per-subject 45]` |
+| statistics | paired by `subject_uid` | `compare_unified.py --runs reg=... none=... hp=... --reference reg:csp_lda_k2 --out ...` |
+
+Why two bands: at 7-30 Hz the band-pass already removes what the `highpass` EOG method (1 Hz) would cut, so `highpass` equals `none` there (X differs by <0.1% on real 2a/2b data) and `bipolar3_highpass` is in effect "no EOG removal"; it stays the common baseline of the cross-subject runs, described as such. The EOG methods only differ in the wide band, where slow ocular activity is still in the EEG. Comparisons run per model, against `none` in the same band.
+
+Normalization: by default every (subject, session) is z-scored per channel with statistics from all its trials, without labels but transductively (the whole test session is used). The ablation compares no normalization, z-score, Euclidean Alignment ([He & Wu 2020](https://doi.org/10.1109/TBME.2019.2913914): each trial times R^-1/2, R the session's mean covariance) and both with statistics from the first 20 trials of the session only (`norm_fit: first_n`, a label-free calibration that an online system can do).
+
+Binary vs full classification: the class set is a config key (`classes`, default left and right hand, so every older config stays binary). PhysioNet cue codes T1/T2 mean left/right fist in runs 4, 8, 12 and both fists/both feet in runs 6, 10, 14; the adapter names them by run. Accuracy, its chance level (1/K), the per-subject binomial threshold, Cohen's kappa (the competition metric for 2a) and the Wolpaw ITR are reported per run; `compare_unified.py` runs paired tests only between runs with the same number of classes and compares binary with full classification through ITR and kappa.
+
+Only `--mode session` numbers may be compared with the competition or with within-session benchmarks; the other modes test unseen subjects. `compare_unified.py` writes `report.md`, CSVs and a per-subject figure: per-subject exact binomial test against chance, group Wilcoxon against chance, Friedman over conditions, paired Wilcoxon with Holm correction and the rank-biserial effect size, bootstrap CIs over subjects. Seeds are averaged per subject before any test; the subject is the independent unit.
+
 ## The 4-way pipeline (`train.py`)
 
-The first version of the project, designed before the study above, and methodologically sound: subjects are split **before any preprocessing** into TRAIN 60% / VAL 20% / DEV 10% / HOLDOUT 10%. VAL selects the checkpoint (early stopping), DEV compares models and preprocessing, grid searches use GroupKFold on TRAIN+VAL subjects only, and the HOLDOUT is evaluated once at the end. There is no leakage between subjects. Its holdout result (84.3%, mean of 5 seeds) is the number that started the study, and it reproduced (83.5%) under the N-LNSO protocol. It was the right design for the question as it was then posed; what the study found is a property of the data (eye and gaze signal), not a flaw of the pipeline.
+The first version of the project, designed before the study above, and methodologically sound: subjects are split **before any preprocessing** into TRAIN 60% / VAL 20% / DEV 10% / HOLDOUT 10%. VAL selects the checkpoint (early stopping), DEV compares models and preprocessing, grid searches use GroupKFold on TRAIN+VAL subjects only, and the HOLDOUT is evaluated once at the end. There is no leakage between subjects. Its holdout result (84.3%, mean of 5 seeds) is the number that started the study, and it reproduced (83.5%) under the N-LNSO protocol. It was the right design for the question as it was then posed; what the study found is a property of the data (most likely eye and gaze signal), not a flaw of the pipeline.
 
 N-LNSO keeps the same principles and changes one thing: instead of a single holdout of ~10 subjects (noisy), five rotating test folds of ~21 subjects, so every subject is tested once and the CIs are over all 106. A 4-way run with a larger holdout (e.g. 20 subjects) is a reasonable alternative when a single final number is wanted.
 
@@ -151,7 +191,8 @@ src/data/         loading, preprocessing, per-subject normalization
 src/models/       EEGNet, ShallowConvNet, EEGNet-Transformer
 src/replication/  replication of the CNN-GRU 5-class setup
 src/ba/           BrainAccess module (not validated on real data yet)
-scripts/          run_all.sh, benchmarks, figures, reports
+src/datasets/     one loader for PhysioNet and BCI IV 2a / 2b (docs/datasets.md)
+scripts/          run_all.sh, run_paper_night.sh, benchmarks, figures, reports
 configs/          one YAML per experiment
 tests/            102 tests, incl. end-to-end on synthetic EDF files
 docs/             lab notebook, research plan, protocol, related work
@@ -172,7 +213,7 @@ notebooks/        exploratory notebooks (see notebooks/README.md)
 
 ## Limitations
 
-* EEGMMIDB has no EOG channel and no fixation instruction, so the eye explanation of the old 84% cannot be separated from slow motor potentials below 4 Hz on this data. A dedicated protocol (central cue, fixation, recorded EOG) is the planned next step.
+* EEGMMIDB has no EOG channel and no fixation instruction, so the eye explanation of the old 84% cannot be separated from frontal EEG and slow cortical potentials below 4 Hz on this data. A natural control within the same dataset (runs 6/10/14, target at the top or bottom, `scripts/run_hands_feet_control.py`) is prepared but not run yet. A dedicated protocol (central cue, fixation, recorded EOG) is the planned next step.
 * Own BrainAccess recordings are too short (one subject, minutes) for any conclusion; the BrainAccess code is prepared for larger data and untested on real recordings.
 * `train.py` was not re-run end to end after the refactoring; the numbers in this README come from `src/eval/` (N-LNSO), apart from its original 84.3% holdout result.
 
