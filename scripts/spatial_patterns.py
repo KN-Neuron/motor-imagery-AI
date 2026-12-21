@@ -138,8 +138,14 @@ def analyse(data, dataset: str, condition: str) -> tuple[pd.DataFrame, pd.DataFr
     return pd.DataFrame(per), patterns
 
 
-def pooled(data, dataset: str, condition: str, n_boot: int = 200, seed: int = 0):
+def _boot_share(fn, X, y, idx, ch, dataset):
+    b = pd.Series(fn(X[idx], y[idx]), index=ch)
+    return frontal_share(b / b.sum(), dataset)
+
+
+def pooled(data, dataset: str, condition: str, n_boot: int = 200, seed: int = 0, n_jobs: int = 1):
     """Patterns of the models fitted on all subjects; bootstrap over subjects for the share."""
+    from joblib import Parallel, delayed
     from mne.decoding import CSP
     from sklearn.model_selection import GroupKFold, cross_val_score
     from sklearn.pipeline import make_pipeline
@@ -155,13 +161,12 @@ def pooled(data, dataset: str, condition: str, n_boot: int = 200, seed: int = 0)
     for model, fn in (("mean", mean_pattern), ("csp", csp_pattern)):
         w = pd.Series(fn(X, y), index=ch)
         w = w / w.sum()
-        boot = []
-        for _ in range(n_boot):
-            idx = np.concatenate([np.flatnonzero(groups == g)
-                                  for g in rng.choice(uniq, len(uniq), replace=True)])
-            b = pd.Series(fn(X[idx], y[idx]), index=ch)
-            boot.append(frontal_share(b / b.sum(), dataset))
-        acc = cross_val_score(pipes[model], X, y, groups=groups,
+        draws = [np.concatenate([np.flatnonzero(groups == g)
+                                 for g in rng.choice(uniq, len(uniq), replace=True)])
+                 for _ in range(n_boot)]
+        boot = Parallel(n_jobs=n_jobs)(delayed(_boot_share)(fn, X, y, idx, ch, dataset)
+                                       for idx in draws)
+        acc = cross_val_score(pipes[model], X, y, groups=groups, n_jobs=n_jobs,
                               cv=GroupKFold(min(5, len(uniq)))).mean()
         rows.append(dict(dataset=dataset, condition=condition, model=model, n=len(uniq),
                          acc=float(acc), frontal_share=frontal_share(w, dataset),
@@ -196,6 +201,7 @@ def main(argv=None):
     ap.add_argument("--datasets", nargs="+", default=["physionet", "bci_iv_2a", "dreyer2023"])
     ap.add_argument("--subjects", nargs="+", type=int, help="limit subjects (smoke test)")
     ap.add_argument("--n-boot", type=int, default=200)
+    ap.add_argument("--jobs", type=int, default=8, help="parallel bootstrap fits")
     ap.add_argument("--cache-dir", default="cache/unified")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
@@ -219,7 +225,7 @@ def main(argv=None):
         log.info("%s | %s: %d subjects, frontal share mean %.2f (mean), %.2f (csp)", ds, cond,
                  per.subject_uid.nunique(), per[per.model == "mean"].frontal_share.mean(),
                  per[per.model == "csp"].frontal_share.mean())
-        pool, ppat = pooled(data, ds, cond, n_boot=a.n_boot)
+        pool, ppat = pooled(data, ds, cond, n_boot=a.n_boot, n_jobs=a.jobs)
         log.info("   pooled: frontal share %.2f (mean), %.2f (csp), acc %.3f / %.3f",
                  *pool.frontal_share, *pool.acc)
         pers.append(per)
