@@ -72,3 +72,46 @@ Nie należą do rodziny konfirmacyjnej i nie zmieniają jej wyniku. Kod: `script
 - **Transfer PhysioNet → 2a/2b i protokół sesyjny wobec LOSO** na tych samych osobach (tabele
   `compare_transfer_*`). LOSO i transfer testują wszystkie próby osoby, protokół sesyjny tylko
   późniejszą sesję, więc zbiory testowe nie są identyczne.
+
+## Rozszerzenie: Dreyer2023 (plan zapisany przed pobraniem danych, 2026-12-21)
+
+Eksploracyjne względem `paper-frozen-v2`: osobna rodzina testów, nie zmienia wyniku H1–H4. Cel: H1
+w 2a/2b ma 9 osób i za małą moc (minimalny wykrywalny efekt ok. 10 pp). Dreyer i in. 2023 (Sci Data
+10:580, doi:10.1038/s41597-023-02445-z) to 87 osób z prawdziwym EOG (3 elektrody przy jednym oku).
+
+Sprawdzone w artykule, ważne dla projektu:
+- strzałka na środku ekranu od 0 do 1,25 s po wskazówce, potem pasek informacji zwrotnej;
+- pasek jest po stronie zadania: w runach 1–2 (kalibracja, sham) zawsze po stronie instruowanej
+  ręki, w runach 3–6 z klasyfikatora, tylko pozytywny.
+
+Do 1,25 s bodziec jest więc centralny, jak w 2a/2b, a po 1,25 s jest boczny i związany z klasą, jak
+w PhysioNet.
+
+Dane i podział (ustalone teraz):
+- **Osoby:** 80, czyli bez 7 wskazanych przez autorów jako zaszumione (A04, A09, A17, A29, A41, B78,
+  B79). Wszystkie 87 tylko jako analiza wrażliwości.
+- **Protokół główny:** w obrębie osoby, runy 1–2 → runy 3–6 (kalibracja, potem użycie, jak 2a T → E).
+- **Protokół drugi (opisowy):** między osobami, N-LNSO, 5 foldów. Elektroda boczna EOG jest przy
+  prawym oku w części A i przy lewym w części B, więc znak sygnału poziomego zmienia się między
+  osobami. Dlatego EOG między osobami jest tylko opisowe.
+- **Pasmo EOG:** 0,5–30 Hz.
+- **Cechy i klasyfikator EOG:** jak w H1 (`src/eval/eog_control.py`).
+
+Testy (jednostronne, Holm na rodzinie 4 testów, α = 0,05; jednostka = osoba, seedy uśrednione):
+
+| | Hipoteza | Test |
+|---|---|---|
+| D1 | EOG-only powyżej losowego w oknie centralnym 0–1,25 s (odpowiednik H1) | Wilcoxon vs 0,5 |
+| D2 | EOG-only powyżej losowego w oknie z paskiem 1,25–4 s (kontrola pozytywna) | Wilcoxon vs 0,5 |
+| D3 | EOG-only lepszy w oknie 1,25–4 s niż 0–1,25 s | Wilcoxon sparowany |
+| D4 | regresja EOG obniża trafność EEGNet (`bipolar3`, 7–30 Hz, 0,5–4 s; odpowiednik H2) | Wilcoxon sparowany, none > regresja |
+
+Do D4 opisowo: TOST ±2 pp, CSP+LDA, TS+LR i ShallowNet, protokół między osobami. Trening jak
+w runie pracy: 5 seedów, maks. 50 epok, patience 10, weight decay 1e-4.
+
+Co wynik znaczy:
+- D1 pozytywne: w danych z centralną wskazówką oko niesie informację o klasie, czyli to, czego H1
+  przy 9 osobach nie rozstrzygnęło.
+- D2 pozytywne przy negatywnym D1: test EOG wykrywa przeciek, kiedy bodziec jest boczny (kontrola
+  czułości metody).
+- D4: czy usunięcie oka zmienia dekodowanie EEG, gdy przeciek z paska istnieje.
