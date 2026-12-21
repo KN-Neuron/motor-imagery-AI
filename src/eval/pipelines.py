@@ -315,3 +315,36 @@ def make_registry(epochs: int = 50, device=None, log_every: int = 0, patience: i
         "fbcsp": lambda seed: FBCSP(seed=seed, sfreq=sfreq),
         "fbcsp_mu_beta": lambda seed: FBCSP(seed=seed, sfreq=sfreq, bands=FBCSP_BANDS_MU_BETA),
     }
+
+
+class ShuffledLabels:
+    """Null control: the wrapped pipeline is fitted on randomly permuted training and validation
+    labels; test labels and predictions are untouched. Any accuracy clearly above chance then comes
+    from the evaluation itself (test information reaching training, selection or preprocessing), not
+    from the EEG. The permutation depends only on ``seed`` and the labels given to ``fit``, so a
+    resumed (fold, seed) unit gets the same one. Everything else is delegated to the wrapped
+    pipeline (classes_, history_, model, uses_val, ...)."""
+
+    def __init__(self, pipe, seed: int = 0):
+        self.pipe, self.seed = pipe, seed
+
+    def fit(self, X_tr, y_tr, X_val=None, y_val=None):
+        rng = np.random.RandomState(self.seed + 7919)
+        y_tr = rng.permutation(np.asarray(y_tr))
+        if y_val is not None and len(y_val):
+            y_val = rng.permutation(np.asarray(y_val))
+        self.pipe.fit(X_tr, y_tr, X_val, y_val)
+        return self
+
+    def predict_proba(self, X):
+        return self.pipe.predict_proba(X)
+
+    def __getattr__(self, name):
+        if name == "pipe":   # not yet set (e.g. during unpickling)
+            raise AttributeError(name)
+        return getattr(self.pipe, name)
+
+
+def shuffled_registry(reg: dict) -> dict:
+    """Every factory of ``reg`` wrapped in ShuffledLabels (same seed as the model)."""
+    return {k: (lambda f: (lambda seed: ShuffledLabels(f(seed), seed)))(f) for k, f in reg.items()}

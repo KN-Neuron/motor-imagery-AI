@@ -30,6 +30,9 @@
 #   window   window ablation: 0-4 s vs 0.5-4 s after the cue (lateral visual cue in PhysioNet,
 #            central cue in 2a/2b) on within PhysioNet, LOSO 2a/2b and session 2a/2b
 #   window_compare  each window0 run vs its 0.5-4 s baseline, per protocol and model
+#   null     null control: session, within (PhysioNet, 2a/2b LOSO) and pooled with permuted training
+#            labels (PIPES_NULL), chance accuracy expected; scripts/null_control_report.py
+#   collect  last: everything under ROOT into ROOT/all_results.sqlite and ROOT/INDEX.md
 #   confirm  the four confirmatory hypotheses, Holm over the family (scripts/confirmatory_tests.py,
 #            docs/paper/HYPOTHESES.md); all other comparisons are descriptive
 # Options (env): ROOT=results/paper  SEEDS="0 1 2 3 4"  EPOCHS=50  DEVICE=cuda|mps|cpu  DRY_RUN=1
@@ -74,7 +77,7 @@ if [ "${PROFILE:-full}" = lean ]; then
   NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
 fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare residual norm norm_compare window window_compare multiclass typing confirm}"
+PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare residual norm norm_compare window window_compare multiclass typing null confirm collect}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PATIENCE="${PATIENCE-10}"
@@ -89,6 +92,7 @@ PIPES_NORM="${PIPES_NORM:-csp_lda_k2 ts_lr eegnet}"
 NORM_DL="${NORM_DL-}"
 PIPES_EXCL="${PIPES_EXCL:-csp_lda_k2 ts_lr}"
 NORM_VARIANTS="${NORM_VARIANTS:-none ea zscore_calib ea_calib}"
+PIPES_NULL="${PIPES_NULL:-csp_lda_k2 eegnet}"   # null control (permuted training labels)
 REG=""
 [ -n "$PATIENCE" ] && REG="$REG --patience $PATIENCE"
 [ -n "$WEIGHT_DECAY" ] && REG="$REG --weight-decay $WEIGHT_DECAY"
@@ -328,8 +332,27 @@ for phase in $PHASES; do
           --eeg-run "$ROOT/session_bipolar3_$v" --eog-run "$ROOT/eog_control" \
           --out "$ROOT/eog_residual_$v"
       done ;;
+    null)
+      # null control: the same evaluation with permuted training labels must give chance accuracy;
+      # above chance = test information leaks into training, selection or preprocessing (descriptive)
+      # shellcheck disable=SC2086
+      unified null_session bipolar3_regression_eog --mode session --datasets $BNCI --pipelines $PIPES_NULL \
+        --shuffle-train-labels
+      # shellcheck disable=SC2086
+      unified null_within_physionet bipolar3_highpass --mode within --datasets physionet \
+        --pipelines $PIPES_NULL --n-outer 5 --shuffle-train-labels
+      # shellcheck disable=SC2086
+      unified null_within_bnci bipolar3_highpass --mode within --datasets $BNCI --pipelines $PIPES_NULL \
+        --n-outer 0 --min-val-subjects 2 --shuffle-train-labels
+      # shellcheck disable=SC2086
+      unified null_pooled_stratified bipolar3_highpass --mode pooled --stratify --datasets physionet $BNCI \
+        --pipelines $PIPES_NULL --min-val-subjects 5 --shuffle-train-labels
+      run null_control_report python scripts/null_control_report.py --root "$ROOT" --out "$ROOT/null_control" ;;
     confirm)
       run confirmatory python scripts/confirmatory_tests.py --root "$ROOT" --out "$ROOT/confirmatory" ;;
+    collect)
+      # everything under ROOT in one SQLite file plus ROOT/INDEX.md (the CSVs stay the source)
+      run collect_results python scripts/collect_results.py --root "$ROOT" ;;
     window_compare)
       for proto in within_physionet within_bnci session; do
         case $proto in
@@ -373,8 +396,6 @@ for phase in $PHASES; do
     *) echo "unknown phase: $phase" >&2 ;;
   esac
 done
-# everything under ROOT in one SQLite file plus ROOT/INDEX.md (last step; the CSVs stay the source)
-run collect_results python scripts/collect_results.py --root "$ROOT"
 if [ -n "$QUEUE" ]; then
   # longest steps first by the timings of an earlier run (default: the smoke run), failed training
   # steps retried alone (RETRIES), hung steps killed after STEP_TIMEOUT minutes (empty = no limit)

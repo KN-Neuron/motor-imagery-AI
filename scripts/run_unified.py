@@ -36,7 +36,7 @@ from src.datasets import DatasetConfig, load_dataset  # noqa: E402
 from src.datasets.contract import UnifiedData  # noqa: E402
 from src.datasets.pipeline import class_counts  # noqa: E402
 from src.eval.nlnso import run_nlnso  # noqa: E402
-from src.eval.pipelines import make_registry, set_deterministic  # noqa: E402
+from src.eval.pipelines import make_registry, set_deterministic, shuffled_registry  # noqa: E402
 from src.eval.provenance import (  # noqa: E402
     PREPROC_PACKAGES,
     code_hash,
@@ -187,6 +187,9 @@ def main(argv=None):
     ap.add_argument("--device", default=None, help="torch device (cuda, mps, cpu); default: cuda/cpu")
     ap.add_argument("--resume", action="store_true",
                     help="reuse (pipeline, dataset) parts saved in OUT/parts by an earlier run")
+    ap.add_argument("--shuffle-train-labels", action="store_true",
+                    help="null control: fit every model on permuted training/validation labels "
+                         "(test labels untouched); expected accuracy = chance")
     ap.add_argument("--eog-control", action="store_true",
                     help="also check whether EOG alone predicts the class (datasets with EOG and "
                          "a session split); results in OUT/eog_control")
@@ -269,6 +272,10 @@ def main(argv=None):
     reg = make_registry(epochs=a.epochs, log_every=a.log_every, device=a.device,
                         patience=a.patience, weight_decay=a.weight_decay,
                         sfreq=float(next(iter(data.values())).info["sfreq"]))
+    if a.shuffle_train_labels:
+        log.warning("NULL CONTROL: models are fitted on permuted training labels; "
+                    "accuracy should be at chance level")
+        reg = shuffled_registry(reg)
     banner("3/3 EVALUATION (subject-wise folds; test subjects never seen in training or model "
            "selection)" if a.mode != "session" else
            "3/3 EVALUATION (within subject: train sessions -> test sessions, test session never in "

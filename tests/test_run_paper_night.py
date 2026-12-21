@@ -41,7 +41,7 @@ def _opt(cmd, name):
 def test_matrix_is_well_formed(tmp_path):
     cmds = _dry(tmp_path)
     unified = [c for c in cmds if c[1] == "scripts/run_unified.py"]
-    assert len(unified) == 17 + 21 + 3 + 2  # + normalization + window + exclusion sensitivity
+    assert len(unified) == 17 + 21 + 3 + 2 + 4  # + normalization + window + exclusion sensitivity + null
     cfgs = [_opt(c, "--config")[0] for c in unified if _opt(c, "--mode") == ["session"]]
     # highpass equals none at 7-30 Hz: in session mode only as the z-score baseline of the
     # normalization ablation, never in an EOG comparison
@@ -69,7 +69,8 @@ def test_matrix_is_well_formed(tmp_path):
     assert len(typing) == 5          # one per model in PIPES
     hf = [c for c in cmds if c[1] == "scripts/run_hands_feet_control.py"]
     conf = [c for c in cmds if c[1] == "scripts/confirmatory_tests.py"]
-    assert len(conf) == 1 and cmds.index(conf[0]) == len(cmds) - 1     # last, after all runs
+    assert len(conf) == 1 and cmds.index(conf[0]) == len(cmds) - 2     # after all runs
+    assert cmds[-1][1] == "scripts/collect_results.py"              # then collect everything
     assert _opt(conf[0], "--root") == [str(tmp_path / "paper")]
     assert len(hf) == (1 if os.environ.get("DATA_DIR") else 0)
     for c in typing:

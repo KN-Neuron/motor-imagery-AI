@@ -20,6 +20,16 @@ Jednostka analizy: osoba (trafność uśredniona po seedach). Model główny w H
 Wielkość efektu: średnia różnica trafności z 95% CI (przedział t na osobach, w H3 przedział Welcha) i
 korelacja rangowo-dwuseryjna (Kerby 2014, doi:10.2466/11.IT.3.1).
 
+## Kontrola zerowa (opisowa, dodana przed runami, tag `paper-frozen-v2`)
+
+Faza `null` w `scripts/run_paper_night.sh`: te same protokoły (session 2a/2b, within PhysioNet 5 foldów,
+LOSO 2a/2b, pooled) z etykietami treningowymi i walidacyjnymi losowo permutowanymi
+(`run_unified.py --shuffle-train-labels`, CSP+LDA i EEGNet); etykiety testowe bez zmian. Oczekiwana
+trafność = poziom losowy. `scripts/null_control_report.py` podaje średnią z 95% CI, odsetek osób powyżej
+progu dwumianowego (oczekiwane ok. 5%) i dwustronny Wilcoxon względem 0,5. CI w całości powyżej 0,5 przy
+p < 0,05 oznacza wyciek informacji z testu do treningu, wyboru modelu albo preprocessingu, a wtedy
+pozostałe wyniki tego protokołu są niewiarygodne. Nie wchodzi do rodziny Holma.
+
 ## Co wynik znaczy
 
 - H1 i H2 razem odpowiadają na pytanie, czy w 2a/2b oko może zawyżać wynik. H1 bez H2: informacja o
