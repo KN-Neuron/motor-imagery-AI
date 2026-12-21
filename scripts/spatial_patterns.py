@@ -21,10 +21,11 @@ mean weight on the most anterior channels the dataset has (PhysioNet Fp1, Fp2, A
 (5-fold within subject) is reported next to it. Conditions differ in band, window and ocular removal
 (see CONDITIONS); paired Wilcoxon of the frontal share between conditions of one dataset.
 Pooled: the same two models fitted on all subjects at once (the cross-subject setting of the
-"84%" result; data are z-scored per subject), accuracy by 5-fold subject-grouped CV, frontal share
-with a 95% bootstrap interval over subjects (200 resamples of subjects, model refitted).
+"84%" result; data are z-scored per subject), accuracy per subject by 5-fold subject-grouped CV
+(paired Wilcoxon between conditions, e.g. without vs with ICA), frontal share with a 95% bootstrap
+interval over subjects (200 resamples of subjects, model refitted).
 Descriptive, outside the Holm family. Writes patterns.csv (per-subject mean and pooled weight per
-channel), per_subject.csv, summary.csv, pooled.csv, tests.csv.
+channel), per_subject.csv, summary.csv, pooled.csv, pooled_per_subject.csv, tests.csv.
 """
 
 from __future__ import annotations
@@ -109,11 +110,11 @@ def pattern(name: str, F: np.ndarray, y: np.ndarray) -> np.ndarray:
     return np.abs(p).mean(0)
 
 
-def cv_accuracy(name: str, F, y, groups=None, seed: int = 0, n_jobs: int = 1) -> float:
-    from sklearn.model_selection import GroupKFold, StratifiedKFold, cross_val_score
-    cv = (StratifiedKFold(5, shuffle=True, random_state=seed) if groups is None
-          else GroupKFold(min(5, len(np.unique(groups)))))
-    return float(cross_val_score(model(name), F, y, groups=groups, cv=cv, n_jobs=n_jobs).mean())
+def cv_accuracy(name: str, F, y, seed: int = 0) -> float:
+    """Within-subject 5-fold accuracy."""
+    from sklearn.model_selection import StratifiedKFold, cross_val_score
+    cv = StratifiedKFold(5, shuffle=True, random_state=seed)
+    return float(cross_val_score(model(name), F, y, cv=cv).mean())
 
 
 def frontal_share(weights: pd.Series, dataset: str) -> float:
@@ -156,8 +157,10 @@ def pooled(data, feats, dataset: str, condition: str, n_boot: int = 200, seed: i
            n_jobs: int = 1):
     """Patterns of the models fitted on all subjects; bootstrap over subjects for the share."""
     from joblib import Parallel, delayed
+    from sklearn.model_selection import GroupKFold, cross_val_predict
     ch = list(data.info["channels"])
     y = data.y
+    accs = []
     groups = pd.factorize(data.meta.subject_uid)[0]
     rng = np.random.default_rng(seed)
     uniq = np.unique(groups)
@@ -170,14 +173,19 @@ def pooled(data, feats, dataset: str, condition: str, n_boot: int = 200, seed: i
                  for _ in range(n_boot)]
         boot = Parallel(n_jobs=n_jobs)(delayed(_boot_share)(name, F, y, idx, ch, dataset)
                                        for idx in draws)
+        pred = cross_val_predict(model(name), F, y, groups=groups,
+                                 cv=GroupKFold(min(5, len(uniq))), n_jobs=n_jobs)
+        subj = pd.Series(pred == y).groupby(data.meta.subject_uid.values).mean()
+        accs.append(pd.DataFrame(dict(dataset=dataset, condition=condition, model=name,
+                                      subject_uid=subj.index, acc=subj.values)))
         rows.append(dict(dataset=dataset, condition=condition, model=name, n=len(uniq),
-                         acc=cv_accuracy(name, F, y, groups=groups, n_jobs=n_jobs),
+                         acc=float(subj.mean()),
                          frontal_share=frontal_share(w, dataset),
                          ci_lo=float(np.percentile(boot, 2.5)),
                          ci_hi=float(np.percentile(boot, 97.5))))
         pats.append(pd.DataFrame(dict(model=name, channel=ch, weight=w.values,
                                       dataset=dataset, condition=condition, fit="pooled")))
-    return pd.DataFrame(rows), pd.concat(pats)
+    return pd.DataFrame(rows), pd.concat(pats), pd.concat(accs)
 
 
 def tests(per: pd.DataFrame) -> pd.DataFrame:
@@ -213,7 +221,7 @@ def main(argv=None):
     mne.set_log_level("ERROR")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    pers, pats, pools = [], [], []
+    pers, pats, pools, paccs = [], [], [], []
     for (ds, cond), over in CONDITIONS.items():
         if ds not in a.datasets:
             continue
@@ -229,12 +237,13 @@ def main(argv=None):
         log.info("%s | %s: %d subjects, frontal share mean %.2f (mean), %.2f (csp)", ds, cond,
                  per.subject_uid.nunique(), per[per.model == "mean"].frontal_share.mean(),
                  per[per.model == "csp"].frontal_share.mean())
-        pool, ppat = pooled(data, feats, ds, cond, n_boot=a.n_boot, n_jobs=a.jobs)
+        pool, ppat, pacc = pooled(data, feats, ds, cond, n_boot=a.n_boot, n_jobs=a.jobs)
         log.info("   pooled: frontal share %.2f (mean), %.2f (csp), acc %.3f / %.3f",
                  *pool.frontal_share, *pool.acc)
         pers.append(per)
         pats += [pat.assign(fit="per_subject"), ppat]
         pools.append(pool)
+        paccs.append(pacc)
     per, pat = pd.concat(pers, ignore_index=True), pd.concat(pats, ignore_index=True)
     per.to_csv(out / "per_subject.csv", index=False)
     pat.to_csv(out / "patterns.csv", index=False)
@@ -247,7 +256,12 @@ def main(argv=None):
     pool = pd.concat(pools, ignore_index=True)
     pool.to_csv(out / "pooled.csv", index=False)
     print(pool.round(3).to_string(index=False))
-    t = tests(per)
+    pacc = pd.concat(paccs, ignore_index=True)
+    pacc.to_csv(out / "pooled_per_subject.csv", index=False)
+    t = pd.concat([tests(per).assign(fit="per_subject", measure="frontal_share"),
+                   tests(pacc.rename(columns={"acc": "frontal_share"}))
+                   .rename(columns={"share_a": "acc_a", "share_b": "acc_b"})
+                   .assign(fit="pooled", measure="acc")], ignore_index=True)
     t.to_csv(out / "tests.csv", index=False)
     print(pd.DataFrame(summ).round(3).to_string(index=False))
     print(t.round(4).to_string(index=False))
