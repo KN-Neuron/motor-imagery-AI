@@ -187,3 +187,31 @@ Wnioski:
 - H3 pozostaje zerowe także z filtrem przyczynowym. Okno 0–4 s zamiast 0,5–4 s zmienia trafność
   o −1,7 do +2,9 pp w każdym zbiorze. W paśmie 7–30 Hz na trzech kanałach bipolarnych pierwsze pół
   sekundy po wskazówce prawie nic nie wnosi, niezależnie od filtra.
+
+### ICA jako druga metoda usuwania oka (post hoc, 2026-12-21)
+
+Powód: regresja EOG nie przechodzi kontroli jakości w Dreyer2023 (159 ze 160 rekordów ma
+współczynnik > 1, `scripts/eog_regression_qc.py`), więc porównanie z regresją nie mówi tam nic o oku.
+Metoda `ica_eog` (`src/datasets/eog.py`):
+- FastICA na EEG sesji, dopasowana na kopii 1–40 Hz;
+- bez 2-sekundowych segmentów o amplitudzie ponad 5× mediany;
+- składowe wybrane przez korelację z kanałami EOG (MNE `find_bads_eog`; w Dreyer2023 bipolarne
+  VEOG/HEOG);
+- wymaga ≥ 16 kanałów EEG, więc bez 2b.
+
+Run: `scripts/run_ica_eog.sh`, protokół sesyjny, 7–30 Hz, bipolar3, wyniki w `results/ica_eog`.
+Usunięte składowe: 1–3 na rekord.
+
+| zbiór | brak usuwania → ICA (5 modeli) | równoważność ±2 pp (TOST, Holm na 10) | regresja dla porównania |
+|---|---|---|---|
+| 2a (9 osób) | −0,1 do +0,8 pp, wszystkie CI obejmują 0 | EEGNet tak (granica 0,7 pp); pozostałe nierozstrzygnięte przy 9 osobach | −1,0 do +2,4 pp |
+| Dreyer2023 (80) | −0,7 do +0,2 pp | wszystkie 5 modeli (granica 0,4–1,4 pp, p_holm ≤ 0,006) | −1,1 do −7,3 pp |
+
+Wnioski:
+- Usunięcie oka metodą, która w Dreyer2023 działa poprawnie, nie zmienia trafności EEG o więcej niż
+  1,4 pp.
+- Spadek o 3–8 pp z regresją był więc efektem złej regresji, nie utratą informacji ocznej.
+- Wynik H2 z 2a/2b (regresja nie obniża trafności) potwierdza się drugą metodą.
+- Oko niesie informację o klasie (D1, H1 z filtrem przyczynowym), ale dekodery EEG w 7–30 Hz na
+  kanałach ruchowych z niej praktycznie nie korzystają. Zgadza się to z testem warunkowym: EOG
+  dodaje informację ponad EEG u 41–44 z 80 osób.
