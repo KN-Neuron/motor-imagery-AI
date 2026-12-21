@@ -1,4 +1,4 @@
-# Co zostało do papera (stan 2026-12-01, gałąź `paper-prep`)
+# Co zostało do papera (stan 2026-12-21, gałąź `development`)
 
 Zrobione w kodzie: protokół within-subject między sesjami, kontrola EOG-only (osobno i jako
 `--eog-control`), LOSO i minimalna walidacja, foldy pooled stratyfikowane po zbiorze, limit prób na osobę,
@@ -102,7 +102,8 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
       doi:10.1109/TBME.2019.2913914) dla cross-subject i pooled.
 - [x] (normalizacja: wariant `norm_fit: first_n`, 20 prób; regresja EOG w 2b nadal z całej sesji, opisać) Normalizacja i regresja EOG są transduktywne (cała sesja osoby testowej, bez etykiet): opisać w Methods,
       opcjonalnie wariant kalibracyjny (statystyki tylko z sesji treningowej / pierwszych N prób) jako ablacja.
-- [ ] Determinizm torch (`torch.use_deterministic_algorithms`, seedy w DataLoaderze) jako flaga.
+- [x] Determinizm torch (`torch.use_deterministic_algorithms`, seedy w DataLoaderze) jako flaga.
+      Zrobione: `--deterministic`, `DETERMINISTIC=1` w skrypcie nocnym (AUDIT F11).
 - [ ] PhysioNet within-subject: brak sesji, możliwy podział po runach (np. R04 -> R08, R12) jako analog
       protokołu sesyjnego; decyzja, czy to potrzebne.
 - [ ] `docs/datasets.md:52-63`: wyniki opisane jako `highpass` przy 7-30 Hz to w praktyce brak usuwania EOG;
@@ -115,7 +116,7 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
 - [x] Pod GPU: równoległe runy (`JOBS`), dane na urządzeniu raz, atomowy cache i `--prepare-only`, early stopping (`--patience`), L2 (`--weight-decay`), checkpointy per (fold, seed), profil `PROFILE=lean`.
 - [x] Ablacja okna 0-4 s vs 0,5-4 s (faza `window`): test hipotezy bocznego bodźca w PhysioNet.
 
-- [ ] `scripts/run_paper_night.sh` (seedy 0-4); potem faza `multiclass`, gdy będzie kod.
+- [x] `scripts/run_paper_night.sh` (seedy 0-4), uruchomione 2026-12-21 z `paper-frozen-v2`; faza `multiclass` nadal bez kodu.
 - [ ] Przejrzeć `status.tsv`, logi kroków z błędem, `eog_control/verdict.csv`.
 - [ ] Moc: przy 9 osobach (2a, 2b) Wilcoxon dwustronny nie zejdzie poniżej p = 2/512 ≈ 0,004; z korektą
       Holma przy wielu porównaniach łatwo o brak istotności. Zrobione: cztery hipotezy w docs/paper/HYPOTHESES.md.
@@ -135,16 +136,22 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
 Kolejność według zysku dla głównej tezy (zakłócenie oczne i uczciwa ewaluacja). Rdzeń papera: 5.1-5.4 i 5.10;
 5.6 i 5.7 to materiał na magisterkę albo drugi artykuł; 5.8 i 5.9 to dodatki.
 
-- [ ] **5.1 Więcej zbiorów** z prawdziwym EOG i różnym położeniem bodźca, przez MOABB (już w zależnościach):
+- [x] **5.1 Więcej zbiorów** z prawdziwym EOG i różnym położeniem bodźca, przez MOABB (już w zależnościach):
       kandydaci Cho2017, Lee2019 (OpenBMI), Stieger2021. Do sprawdzenia w opisach zbiorów: kanały EOG,
       położenie bodźca, sesje, licencja. Zysk: moc (dziesiątki osób zamiast 9) i ogólność wniosku o oku.
+      Zrobione: Dreyer2023 (80 osób, prawdziwe EOG, plan D1-D4 w HYPOTHESES.md przed danymi). Lee2019 bez EOG,
+      Cho2017, Shin2017A, Liu2024 odrzucone (HYPOTHESES.md).
 - [ ] **5.2 Dekodowanie rozdzielone w czasie i w pasmach**: trafność w przesuwanym oknie po wskazówce dla każdego
       zbioru i wariantu EOG (szczyt w 0-0,5 s w PhysioNet, a nie w 2a/2b, wzmacnia H3); trafność w pasmach
       (delta, theta, mu, beta, gamma), z regresją i bez; gamma jako kontrola mięśni.
+      Częściowo: przebieg w czasie EOG-only z filtrem przyczynowym (2a, 2b, Dreyer2023, notebook 3.11).
+      Brak: przebieg w czasie EEG i trafność w pasmach.
 - [ ] **5.3 Interpretowalność**: wzorce przestrzenne klasyfikatorów liniowych (wzorce, nie wagi; Haufe i in. 2014,
       DOI do weryfikacji w Crossref) i mapy istotności EEGNet; czołowe vs ruchowe w konfiguracji „84%” i po regresji.
-- [ ] **5.4 Inne metody usuwania oka**: ICA z automatycznym oznaczaniem składowych ocznych (np. ICLabel),
+- [x] **5.4 Inne metody usuwania oka**: ICA z automatycznym oznaczaniem składowych ocznych (np. ICLabel),
       ASR, regresja; czy wniosek nie zależy od metody.
+      Zrobione: `ica_eog` (FastICA, składowe po korelacji z EOG; ICLabel niedostępny), 2a i Dreyer2023, równoważne
+      z brakiem usuwania (HYPOTHESES.md); kontrola jakości regresji (`scripts/eog_regression_qc.py`). ASR nie.
 - [x] **5.5 Test „ile zostaje po odjęciu oka”**: czy EEG przewiduje klasę ponad predykcję z EOG (predykcja EOG
       jako zmienna kontrolna albo test warunkowej niezależności); poszlaka zamieniona w wynik ilościowy.
       Zrobione: `scripts/eog_residual_test.py` (LRT regresji logistycznej per osoba, suma χ² po osobach,
@@ -158,6 +165,8 @@ Kolejność według zysku dla głównej tezy (zakłócenie oczne i uczciwa ewalu
       prób kalibracyjnych nowej osoby (dostrajanie, EA).
 - [ ] **5.9 Wykonanie ruchu w nowym pipeline** (PhysioNet runy 3, 7, 11): wykonanie vs wyobrażenie przy tych
       samych kontrolach oka i mięśni.
-- [ ] **5.10 Statystyka dla „brak różnicy”**: testy równoważności (TOST) z granicą ustaloną przed runami
+- [x] **5.10 Statystyka dla „brak różnicy”**: testy równoważności (TOST) z granicą ustaloną przed runami
       (np. ±2 pp) dla par typu EA vs z-score, highpass vs none; model mieszany z osobą jako efektem losowym.
+      Zrobione: `scripts/equivalence_tests.py` (TOST ±2 pp, Holm, MDE hipotez, efekty zbiorcze per osoba
+      zamiast modelu mieszanego, który się nie zbiegał).
 - [ ] **5.11 Wrażliwość na podział**: N-LNSO powtórzone z kilkoma ziarnami podziału na foldy (nie tylko treningu).
