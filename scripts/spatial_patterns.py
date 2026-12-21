@@ -11,8 +11,8 @@ Per subject, all trials, every EEG channel of the dataset (montage ``all``), two
 - ``mean``: mean amplitude of each channel in 8 time bins, shrinkage LDA (the ``frontal_lda`` /
   ``heog_lda`` features of run_hands_feet_control.py on all channels): slow potentials and eye
   movements. Pattern = Cov(F) w, channel weight = mean |A| over bins.
-- ``csp``: CSP on the band-passed epochs (log-variance), patterns of the first and the last filter,
-  which separate the classes most (MNE ``CSP.patterns_``; Blankertz et al. 2008,
+- ``csp``: CSP (pyriemann, on Ledoit-Wolf trial covariances) with log-variance and shrinkage
+  LDA; patterns of the two filters that separate the classes most (Blankertz et al. 2008,
   doi:10.1109/MSP.2008.4408441); channel weight = mean |pattern| of the two.
 
 Each subject's channel weights are scaled to sum to 1, so subjects count equally. Frontal share =
@@ -76,38 +76,44 @@ def binned_mean(X: np.ndarray, n_bins: int = N_BINS) -> np.ndarray:
                     axis=2).reshape(len(X), -1)
 
 
+def features(X: np.ndarray) -> dict[str, np.ndarray]:
+    """Computed once per condition, so refits (CV, bootstrap) never copy the epochs: binned means
+    and Ledoit-Wolf covariance of every trial (pyriemann, as in the ts_lr pipeline)."""
+    from pyriemann.estimation import Covariances
+    return {"mean": binned_mean(X), "csp": Covariances("lwf").fit_transform(X.astype(np.float64))}
+
+
 def lda():
     from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
     return LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")
 
 
-def mean_pattern(X: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Haufe pattern of shrinkage LDA on binned means, mean |A| over bins -> (channels,)."""
-    F = binned_mean(X)
-    w = lda().fit(F, y).coef_[0]
-    A = np.cov(F, rowvar=False) @ w
-    return np.abs(A.reshape(X.shape[1], -1)).mean(1)
-
-
-def csp_pattern(X: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Mean |pattern| of the first and last CSP filter -> (channels,)."""
-    from mne.decoding import CSP
-    csp = CSP(n_components=X.shape[1], reg="ledoit_wolf", log=True).fit(X.astype(np.float64), y)
-    p = csp.patterns_           # (components, channels), ordered by eigenvalue
-    return (np.abs(p[0]) + np.abs(p[-1])) / 2
-
-
-def cv_accuracy(X: np.ndarray, y: np.ndarray, model: str, seed: int = 0) -> float:
-    from mne.decoding import CSP
-    from sklearn.model_selection import StratifiedKFold, cross_val_score
+def model(name: str):
+    from pyriemann.spatialfilters import CSP
     from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import FunctionTransformer
-    if model == "mean":
-        pipe = make_pipeline(FunctionTransformer(binned_mean), lda())
-    else:
-        pipe = make_pipeline(CSP(n_components=4, reg="ledoit_wolf", log=True), lda())
-    cv = StratifiedKFold(5, shuffle=True, random_state=seed)
-    return float(cross_val_score(pipe, X.astype(np.float64), y, cv=cv).mean())
+    return lda() if name == "mean" else make_pipeline(CSP(nfilter=4, log=True), lda())
+
+
+def pattern(name: str, F: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Channel weights (channels,) of model ``name`` fitted on features F.
+
+    mean: Haufe pattern Cov(F) w of shrinkage LDA, mean |A| over time bins.
+    csp: mean |pattern| of the two most discriminative CSP filters (pyriemann CSP sorts them first
+    for two classes; patterns = pinv(filters).T)."""
+    from pyriemann.spatialfilters import CSP
+    if name == "mean":
+        w = lda().fit(F, y).coef_[0]
+        A = np.cov(F, rowvar=False) @ w
+        return np.abs(A.reshape(-1, N_BINS)).mean(1)
+    p = CSP(nfilter=2, log=True).fit(F, y).patterns_
+    return np.abs(p).mean(0)
+
+
+def cv_accuracy(name: str, F, y, groups=None, seed: int = 0, n_jobs: int = 1) -> float:
+    from sklearn.model_selection import GroupKFold, StratifiedKFold, cross_val_score
+    cv = (StratifiedKFold(5, shuffle=True, random_state=seed) if groups is None
+          else GroupKFold(min(5, len(np.unique(groups)))))
+    return float(cross_val_score(model(name), F, y, groups=groups, cv=cv, n_jobs=n_jobs).mean())
 
 
 def frontal_share(weights: pd.Series, dataset: str) -> float:
@@ -116,21 +122,25 @@ def frontal_share(weights: pd.Series, dataset: str) -> float:
     return float(f / (f + m))
 
 
-def analyse(data, dataset: str, condition: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _weights(name, F, y, ch):
+    w = pd.Series(pattern(name, F, y), index=ch)
+    return w / w.sum()
+
+
+def analyse(data, feats, dataset: str, condition: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     ch = list(data.info["channels"])
     per, pats = [], []
     for uid in sorted(data.meta.subject_uid.unique()):
         idx = np.flatnonzero(data.meta.subject_uid.values == uid)
-        X, y = data.X[idx], data.y[idx]
+        y = data.y[idx]
         if min(np.bincount(y, minlength=2)) < 5:
             continue
-        for model, fn in (("mean", mean_pattern), ("csp", csp_pattern)):
-            w = pd.Series(fn(X, y), index=ch)
-            w = w / w.sum()
-            per.append(dict(dataset=dataset, condition=condition, model=model, subject_uid=uid,
-                            n_trials=len(y), acc=cv_accuracy(X, y, model),
+        for name in ("mean", "csp"):
+            w = _weights(name, feats[name][idx], y, ch)
+            per.append(dict(dataset=dataset, condition=condition, model=name, subject_uid=uid,
+                            n_trials=len(y), acc=cv_accuracy(name, feats[name][idx], y),
                             frontal_share=frontal_share(w, dataset)))
-            pats.append(w.rename(uid).to_frame().T.assign(model=model))
+            pats.append(w.rename(uid).to_frame().T.assign(model=name))
     P = pd.concat(pats)
     patterns = (P.groupby("model").mean().reset_index()
                 .melt(id_vars="model", var_name="channel", value_name="weight")
@@ -138,41 +148,34 @@ def analyse(data, dataset: str, condition: str) -> tuple[pd.DataFrame, pd.DataFr
     return pd.DataFrame(per), patterns
 
 
-def _boot_share(fn, X, y, idx, ch, dataset):
-    b = pd.Series(fn(X[idx], y[idx]), index=ch)
-    return frontal_share(b / b.sum(), dataset)
+def _boot_share(name, F, y, idx, ch, dataset):
+    return frontal_share(_weights(name, F[idx], y[idx], ch), dataset)
 
 
-def pooled(data, dataset: str, condition: str, n_boot: int = 200, seed: int = 0, n_jobs: int = 1):
+def pooled(data, feats, dataset: str, condition: str, n_boot: int = 200, seed: int = 0,
+           n_jobs: int = 1):
     """Patterns of the models fitted on all subjects; bootstrap over subjects for the share."""
     from joblib import Parallel, delayed
-    from mne.decoding import CSP
-    from sklearn.model_selection import GroupKFold, cross_val_score
-    from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import FunctionTransformer
     ch = list(data.info["channels"])
-    X, y = data.X.astype(np.float64), data.y
+    y = data.y
     groups = pd.factorize(data.meta.subject_uid)[0]
-    pipes = {"mean": make_pipeline(FunctionTransformer(binned_mean), lda()),
-             "csp": make_pipeline(CSP(n_components=4, reg="ledoit_wolf", log=True), lda())}
     rng = np.random.default_rng(seed)
     uniq = np.unique(groups)
     rows, pats = [], []
-    for model, fn in (("mean", mean_pattern), ("csp", csp_pattern)):
-        w = pd.Series(fn(X, y), index=ch)
-        w = w / w.sum()
+    for name in ("mean", "csp"):
+        F = feats[name]
+        w = _weights(name, F, y, ch)
         draws = [np.concatenate([np.flatnonzero(groups == g)
                                  for g in rng.choice(uniq, len(uniq), replace=True)])
                  for _ in range(n_boot)]
-        boot = Parallel(n_jobs=n_jobs)(delayed(_boot_share)(fn, X, y, idx, ch, dataset)
+        boot = Parallel(n_jobs=n_jobs)(delayed(_boot_share)(name, F, y, idx, ch, dataset)
                                        for idx in draws)
-        acc = cross_val_score(pipes[model], X, y, groups=groups, n_jobs=n_jobs,
-                              cv=GroupKFold(min(5, len(uniq)))).mean()
-        rows.append(dict(dataset=dataset, condition=condition, model=model, n=len(uniq),
-                         acc=float(acc), frontal_share=frontal_share(w, dataset),
+        rows.append(dict(dataset=dataset, condition=condition, model=name, n=len(uniq),
+                         acc=cv_accuracy(name, F, y, groups=groups, n_jobs=n_jobs),
+                         frontal_share=frontal_share(w, dataset),
                          ci_lo=float(np.percentile(boot, 2.5)),
                          ci_hi=float(np.percentile(boot, 97.5))))
-        pats.append(pd.DataFrame(dict(model=model, channel=ch, weight=w.values,
+        pats.append(pd.DataFrame(dict(model=name, channel=ch, weight=w.values,
                                       dataset=dataset, condition=condition, fit="pooled")))
     return pd.DataFrame(rows), pd.concat(pats)
 
@@ -221,11 +224,12 @@ def main(argv=None):
         if ds == "physionet":
             cfg["data_dir"] = a.data_dir
         data = cached_load(ds, cfg, Path(a.cache_dir))
-        per, pat = analyse(data, ds, cond)
+        feats = features(data.X)
+        per, pat = analyse(data, feats, ds, cond)
         log.info("%s | %s: %d subjects, frontal share mean %.2f (mean), %.2f (csp)", ds, cond,
                  per.subject_uid.nunique(), per[per.model == "mean"].frontal_share.mean(),
                  per[per.model == "csp"].frontal_share.mean())
-        pool, ppat = pooled(data, ds, cond, n_boot=a.n_boot, n_jobs=a.jobs)
+        pool, ppat = pooled(data, feats, ds, cond, n_boot=a.n_boot, n_jobs=a.jobs)
         log.info("   pooled: frontal share %.2f (mean), %.2f (csp), acc %.3f / %.3f",
                  *pool.frontal_share, *pool.acc)
         pers.append(per)
