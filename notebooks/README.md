@@ -1,16 +1,38 @@
 # Notebooki
 
-Notebooki eksploracyjne z początku projektu (EDA, pierwsze modele, augmentacja, cechy Hjortha). **Wyniki z nich nie są podstawą żadnego wniosku w pracy.** Wiarygodna ewaluacja (podział po osobach, N-LNSO) jest w `src/eval/` i `scripts/`, a wyniki w `docs/lab_notebook.md`.
+**`motor_imagery.ipynb`** to jedyny aktualny notebook projektu. Ma trzy części:
 
-| plik / katalog | status |
-|---|---|
-| `paper_results.ipynb` | **wyniki pracy**: czyta `results/paper` po `scripts/run_paper_night.sh`, nic nie trenuje; zapisany z wykresami |
-| `archive_leakage/` | losowy podział epok bez grupowania po osobach; tylko historia (patrz README w katalogu) |
-| `brain_board_EDA*.ipynb`, `brain_board_EDA_JS.ipynb` | eksploracja danych. Komórka 36 w `brain_board_EDA_JS.ipynb` dopasowuje CSP na całych danych przed CV bez grupowania po osobach (wyciek; do weryfikacji) |
-| `brain_board_augmentation.ipynb` | augmentacja (`src/data/augmentation.py`). Komórka 19 używa `StratifiedKFold(shuffle=True)` na epokach wielu osób (ta sama osoba w treningu i teście; do weryfikacji), więc porównanie z/bez augmentacji jest na przeciekającym podziale |
-| `brain_board_ensemble_subject_based.ipynb` | ensemble z podziałem po osobach |
-| `hjorth_parameters.ipynb` | cechy Hjortha, CV w obrębie osoby (within-subject) |
-| `experiments*.ipynb`, `left-right-and-rest*.ipynb`, `mindstride_fixed_v2.ipynb` | wcześniejsze wersje pipelinu (Copy1 = kopie robocze) |
-| `models/`, `results/` | pliki wyjściowe notebooków |
+1. **Dane:** EDA trzech zbiorów (surowy sygnał, widma, lateralizacja μ/β, sygnał oka).
+2. **Pipeline:** schemat przepływu, każdy krok na jednej próbie, normalizacja, protokoły, modele.
+3. **Wyniki:** nocny run pod pracę (`scripts/run_paper_night.sh`), hipotezy H1–H4 i kontrole.
 
-Uwagi o komórkach 36 i 19 pochodzą z przeglądu kodu w drugiej sesji i nie były przeze mnie uruchamiane ponownie.
+Liczy na kodzie z `src/` i `scripts/`, więc pokazuje te same epoki, na których uczyły się modele, i niczego nie
+trenuje. Jest zapisany z wykresami, więc da się go czytać bez uruchamiania.
+
+**Do uruchomienia potrzebne są:**
+- kernel `motor-imagery (.venv)`. Rejestracja:
+  `.venv/bin/pip install ipykernel && .venv/bin/python -m ipykernel install --user --name motor-imagery --display-name "motor-imagery (.venv)"`;
+- dane: `MNE_DATA` (BCI IV) i `DATA_DIR` (PhysioNet EDF), domyślnie `~/data/mne` i `~/data/eegmmidb`;
+- cache epok z runu (`cache/unified`) i wyniki z `results/paper`. Bez cache epoki zbudują się z surowych plików,
+  co potrwa dłużej.
+
+Pełne wykonanie trwa ok. 2–3 min:
+`jupyter nbconvert --to notebook --execute --inplace notebooks/motor_imagery.ipynb`.
+
+## `archive/`
+
+Stare notebooki eksploracyjne sprzed obecnego pipeline'u (`src/datasets`, `src/eval`). Nie używają go, część ma
+wyciek albo niezweryfikowane wyniki. **Żaden wniosek w pracy się na nich nie opiera.** Zostały jako historia:
+przeniesione 2026-12-21, wcześniej leżały w `notebooks/` (git zachowuje historię plików).
+
+| plik / katalog | autor (git) | co to | status |
+|---|---|---|---|
+| `leakage/` | Grzegorz | ensemble na losowym podziale epok bez grupowania po osobach | wyciek; patrz README w katalogu |
+| `brain_board_EDA.ipynb`, `brain_board_EDA_JS.ipynb` | Grzegorz | pierwsze EDA PhysioNet | komórka 36 w `_JS` dopasowuje CSP przed CV (wyciek, do weryfikacji) |
+| `brain_board_EDA-2.ipynb` | jszymanska14 | EDA PhysioNet | zastąpione częścią 1 `motor_imagery.ipynb` |
+| `hjorth_parameters.ipynb` | xVarmondx | cechy Hjortha i kurtoza, CV w obrębie osoby | eksperyment poboczny, poza pipeline'em |
+| `brain_board_augmentation.ipynb` | Grzegorz | augmentacja (`src/data/augmentation.py`) | komórka 19: `StratifiedKFold(shuffle=True)` na epokach wielu osób (wyciek, do weryfikacji) |
+| `brain_board_ensemble_subject_based.ipynb` | Grzegorz | ensemble z podziałem po osobach | poza pipeline'em |
+| `experiments*.ipynb`, `left-right-and-rest*.ipynb`, `mindstride_fixed_v2.ipynb`, `fbcsp_and_custom_architecture.ipynb` | Grzegorz | wcześniejsze wersje pipeline'u (`train.py`, `src/pipelines`); `Copy1`, `(7)` to kopie robocze | zastąpione przez `src/eval` |
+| `models/` | Grzegorz | modele zapisane przez stare notebooki | nieużywane |
+| `legacy_unverified/` | Grzegorz | wyniki sprzed przebudowy ewaluacji | nie cytować (README w katalogu) |

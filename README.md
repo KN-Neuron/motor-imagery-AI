@@ -197,7 +197,7 @@ configs/          one YAML per experiment
 tests/            102 tests, incl. end-to-end on synthetic EDF files
 docs/             lab notebook, research plan, protocol, related work
 train.py ...      the 4-way pipeline (see above and docs/legacy_pipeline.md)
-notebooks/        exploratory notebooks (see notebooks/README.md)
+notebooks/        motor_imagery.ipynb: data, pipeline and results in one notebook; archive/ = old exploration
 ```
 
 ## Documentation
