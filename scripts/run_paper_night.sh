@@ -373,6 +373,8 @@ for phase in $PHASES; do
     *) echo "unknown phase: $phase" >&2 ;;
   esac
 done
+# everything under ROOT in one SQLite file plus ROOT/INDEX.md (last step; the CSVs stay the source)
+run collect_results python scripts/collect_results.py --root "$ROOT"
 if [ -n "$QUEUE" ]; then
   # longest steps first by the timings of an earlier run (default: the smoke run), failed training
   # steps retried alone (RETRIES), hung steps killed after STEP_TIMEOUT minutes (empty = no limit)

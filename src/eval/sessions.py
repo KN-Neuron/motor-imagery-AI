@@ -129,6 +129,8 @@ def run_cross_session(
             rows.extend(unit)
             keys.extend(te_keys)
             if store is not None:
+                store.put_model(key, pipe, proba, y=data.y[m_te], session=session[m_te],
+                                trial=trial_id[m_te])
                 store.put(key, unit)
     if not rows:
         raise ValueError(f"[{name}] no subject has both train and test sessions")

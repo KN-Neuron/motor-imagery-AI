@@ -108,6 +108,7 @@ THREAD_VARS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NU
 def job_env(threads: int | None) -> dict:
     """Environment of one job: CPU thread limits unless the caller already set them."""
     env = dict(os.environ)
+    env.setdefault("PYTHONUNBUFFERED", "1")   # step logs written as they happen (watchdog stall check)
     if threads:
         for k in THREAD_VARS:
             env.setdefault(k, str(threads))
