@@ -20,6 +20,7 @@ from src.eval.nlnso import aggregate_trials, collect_history, predicted_labels
 SESSION_SPLITS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "bci_iv_2a": (("T",), ("E",)),
     "bci_iv_2b": (("1", "2", "3"), ("4", "5")),
+    "dreyer2023": (("acquisition",), ("online",)),   # calibration runs 1-2 -> online runs 3-6
 }
 
 

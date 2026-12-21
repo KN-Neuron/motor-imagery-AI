@@ -17,7 +17,7 @@ import mne
 import numpy as np
 import pandas as pd
 
-DATASETS = ("physionet", "bci_iv_2a", "bci_iv_2b")
+DATASETS = ("physionet", "bci_iv_2a", "bci_iv_2b", "dreyer2023")
 MONTAGES = ("common22", "bipolar3", "all")  # "all": PhysioNet only, every channel (old-path comparison)
 EOG_METHODS = ("regression_eog", "regression_proxy", "highpass", "none")
 EOG_FIT_SOURCES = ("calibration", "session")
