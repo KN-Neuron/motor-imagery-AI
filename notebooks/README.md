@@ -4,6 +4,7 @@ Notebooki eksploracyjne z początku projektu (EDA, pierwsze modele, augmentacja,
 
 | plik / katalog | status |
 |---|---|
+| `paper_results.ipynb` | **wyniki pracy**: czyta `results/paper` po `scripts/run_paper_night.sh`, nic nie trenuje; zapisany z wykresami |
 | `archive_leakage/` | losowy podział epok bez grupowania po osobach; tylko historia (patrz README w katalogu) |
 | `brain_board_EDA*.ipynb`, `brain_board_EDA_JS.ipynb` | eksploracja danych. Komórka 36 w `brain_board_EDA_JS.ipynb` dopasowuje CSP na całych danych przed CV bez grupowania po osobach (wyciek; do weryfikacji) |
 | `brain_board_augmentation.ipynb` | augmentacja (`src/data/augmentation.py`). Komórka 19 używa `StratifiedKFold(shuffle=True)` na epokach wielu osób (ta sama osoba w treningu i teście; do weryfikacji), więc porównanie z/bez augmentacji jest na przeciekającym podziale |

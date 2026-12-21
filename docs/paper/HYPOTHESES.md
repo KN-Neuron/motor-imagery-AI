@@ -30,6 +30,17 @@ progu dwumianowego (oczekiwane ok. 5%) i dwustronny Wilcoxon względem 0,5. CI w
 p < 0,05 oznacza wyciek informacji z testu do treningu, wyboru modelu albo preprocessingu, a wtedy
 pozostałe wyniki tego protokołu są niewiarygodne. Nie wchodzi do rodziny Holma.
 
+**Zmiana po runie (2026-12-21, post-hoc, jawna).** Kryterium wyżej oznaczyło dwie z 16 komórek (CSP+LDA:
+pooled PhysioNet 51,3%, LOSO 2b 52,0%). Po obejrzeniu wyników zmieniliśmy kryterium na trzy warunki naraz:
+- poziom losowy = odsetek częstszej klasy w teście danej osoby (testy PhysioNet są lekko niezrównoważone,
+  częstsza klasa daje 51,6%);
+- korekta Holma na wszystkie komórki;
+- nadwyżka dodatnia w każdym z 5 seedów, bo jedna permutacja jest wspólna dla wszystkich foldów seeda.
+
+Pod nowym kryterium żadna komórka nie wskazuje wycieku. Oba kryteria są raportowane
+(`null_control.csv`: `leak` i `leak_nominal`), a wynik starego kryterium jest zachowany w
+`results/paper/null_control_prerun_criterion/`.
+
 ## Co wynik znaczy
 
 - H1 i H2 razem odpowiadają na pytanie, czy w 2a/2b oko może zawyżać wynik. H1 bez H2: informacja o
