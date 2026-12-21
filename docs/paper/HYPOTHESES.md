@@ -162,3 +162,28 @@ Wyniki post hoc (EOG-only, VEOG i HEOG, kalibracja → online, 80 osób):
 Konsekwencja dla H3: domyślny filtr EEG (7–30 Hz, jądro 1,65 s) też jest zero-fazowy, więc wycięcie
 0–0,5 s nie musi usuwać śladu sakkady z okna 0,5–4 s. To możliwe wyjaśnienie wyniku zerowego H3,
 do sprawdzenia filtrem przyczynowym (`causal: true`).
+
+### H1 i H3 z filtrem przyczynowym (post hoc, 2026-12-21)
+
+Powód: filtr zero-fazowy rozmazuje sygnał w czasie (Dreyer2023 powyżej). Te same analizy z filtrem
+minimalnofazowym (`scripts/run_h1_causal.sh`, `scripts/run_h3_causal.sh`, wyniki
+`results/h1_causal`, `results/h3_causal`). Wyniki nie zastępują testów konfirmacyjnych: są analizą
+wrażliwości, a p-wartości nie są skorygowane na rodzinę.
+
+| | filtr zero-fazowy (plan) | filtr przyczynowy |
+|---|---|---|
+| H1 2a, EOG-only LOSO 0,5–4 s | 59,1%, p = 0,051 | 66,0% (CI 58,4–73,6), 9/9 osób > 50%, p = 0,002 |
+| H1 2b | 48,2%, p = 0,88 | 54,9% (CI 48,5–61,3), p = 0,15 |
+| H3, różnica spadków PhysioNet − BCI IV (EEGNet) | +0,35 pp, p = 0,28 | +0,9 pp (CI −0,2…2,0), p = 0,10 |
+
+Przebieg EOG-only w czasie (LOSO, filtr przyczynowy):
+- 2a: 50–51% przed wskazówką, 54% w 0–0,25 s, 73% w 0,25–0,5 s, potem 61–73% do 4 s;
+- 2b: 50% przed wskazówką, ok. 60% po 0,25 s, zaszumione przy 9 osobach;
+- z filtrem zero-fazowym już przed wskazówką jest 54–56%.
+
+Wnioski:
+- W 2a wzrok niesie informację o klasie od ok. 0,25 s po centralnej strzałce, jak w Dreyer2023.
+  Filtr zero-fazowy osłabiał ten wynik, bo mieszał okno z sąsiednimi próbami.
+- H3 pozostaje zerowe także z filtrem przyczynowym. Okno 0–4 s zamiast 0,5–4 s zmienia trafność
+  o −1,7 do +2,9 pp w każdym zbiorze. W paśmie 7–30 Hz na trzech kanałach bipolarnych pierwsze pół
+  sekundy po wskazówce prawie nic nie wnosi, niezależnie od filtra.
