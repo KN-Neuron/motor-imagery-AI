@@ -10,6 +10,7 @@ import numpy as np
 from src.datasets.contract import EOG_METHODS, PROXY_CHANNELS, EogReport
 
 logger = logging.getLogger(__name__)
+COEF_PLAUSIBLE = 1.0   # see EogReport.coef_abs_max
 
 
 def _names(raw: mne.io.BaseRaw, ctype: str) -> list[str]:
@@ -50,12 +51,18 @@ def _regression_eog(raw: mne.io.BaseRaw, calibration: mne.io.BaseRaw | None, fit
         fit_raw.load_data().filter(fit_highpass, None, picks=["eeg", "eog"], verbose=False)
     _ensure_reference(fit_raw)
     reg = mne.preprocessing.EOGRegression(picks="eeg", picks_artifact="eog").fit(fit_raw)
+    coef_max = float(np.abs(reg.coef_).max())
+    if coef_max > COEF_PLAUSIBLE:
+        logger.warning("EOG regression coefficient %.2f > %.1f: not ocular propagation; the fit "
+                       "follows other signals shared by EEG and EOG channels",
+                       coef_max, COEF_PLAUSIBLE)
     out = raw.copy()
     _ensure_reference(out)
     out = reg.apply(out, copy=False)
     report = EogReport(method="regression_eog", fit_source=source, fell_back=fell_back,
                        n_fit_samples=int(fit_raw.n_times), dropped=tuple(eog),
-                       note="" if fit_highpass is None else f"fitted above {fit_highpass} Hz")
+                       note="" if fit_highpass is None else f"fitted above {fit_highpass} Hz",
+                       coef_abs_max=coef_max)
     _drop(out, _names(out, "eog"))
     return out, report
 

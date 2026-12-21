@@ -34,6 +34,7 @@ from src.datasets.contract import (
     UnifiedData,
     remove_eog,
 )
+from src.datasets.eog import COEF_PLAUSIBLE
 from src.datasets.montage import apply_reference, select_montage
 from src.logging_ui import data_badge, effective_source, set_data_source
 
@@ -192,6 +193,9 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
                 "fit_highpass": cfg.eog_fit_highpass, "derivation": cfg.eog_derivation,
                 "fit_sources": dict(Counter(r.fit_source for r in reports)),
                 "n_fallbacks": sum(r.fell_back for r in reports),
+                # regression quality per (subject, session) record: largest |coefficient|
+                "coef_abs_max": [r.coef_abs_max for r in reports if r.coef_abs_max is not None],
+                "n_coef_implausible": sum((r.coef_abs_max or 0) > COEF_PLAUSIBLE for r in reports),
                 "note": next((r.note for r in reports if r.note), "")},
         "rejected": dict(rejected), "reject_artifacts": cfg.reject_artifacts, "n_trials": len(y),
         "data_source": source, "origins": origins[:20],

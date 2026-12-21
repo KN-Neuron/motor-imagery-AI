@@ -70,3 +70,19 @@ def test_unknown_method_and_regression_without_eog_raise():
 def test_signature_has_no_label_argument():
     import inspect
     assert not {"y", "labels", "events"} & set(inspect.signature(remove_eog).parameters)
+
+
+def test_regression_reports_its_largest_coefficient():
+    import mne
+    import numpy as np
+
+    from src.datasets.eog import COEF_PLAUSIBLE, remove_eog
+    rng = np.random.RandomState(0)
+    eog = rng.randn(5000) * 5e-5
+    for gain, plausible in ((0.1, True), (3.0, False)):    # EEG = gain * EOG + noise
+        data = np.vstack([gain * eog + rng.randn(5000) * 1e-6, eog])
+        raw = mne.io.RawArray(data, mne.create_info(["C3", "EOG1"], 250., ["eeg", "eog"]),
+                              verbose=False)
+        _, rep = remove_eog(raw, "regression_eog")
+        assert abs(rep.coef_abs_max - gain) < 0.01
+        assert (rep.coef_abs_max <= COEF_PLAUSIBLE) == plausible

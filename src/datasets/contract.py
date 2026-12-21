@@ -91,6 +91,10 @@ class EogReport:
     n_fit_samples: int = 0
     dropped: tuple[str, ...] = ()
     note: str = ""
+    # regression_eog: largest |coefficient| over EEG channels and EOG regressors. Above
+    # COEF_PLAUSIBLE an EEG channel would carry more of the eye signal than the electrode at the
+    # eye, so the regression is fitting something other than ocular propagation.
+    coef_abs_max: float | None = None
 
 
 @dataclass
