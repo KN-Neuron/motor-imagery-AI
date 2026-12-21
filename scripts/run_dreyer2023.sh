@@ -69,4 +69,16 @@ for w in "0.0 0.25" "0.25 0.5" "0.5 0.75" "0.75 1.0" "1.0 1.25" "1.25 1.5" "1.5 
   eog "eog_bip_t${1}_${2}" "$1" "$2" "$SUBJ" --eog-derivation bipolar
 done
 
+# post hoc: the 0-0.25 s window was the best, too early for a saccade to the arrow. Zero-phase
+# filtering smears a step backwards in time, so: windows before the cue, and a causal filter.
+for w in "-0.5 -0.25" "-0.25 0.0"; do
+  set -- $w
+  eog "eog_bip_t${1}_${2}" "$1" "$2" "$SUBJ" --eog-derivation bipolar
+done
+for w in "-0.5 -0.25" "-0.25 0.0" "0.0 0.25" "0.25 0.5" "0.5 0.75" "0.75 1.0" "1.0 1.25" "1.25 1.5" "1.5 2.0" "2.0 3.0" "3.0 4.0"; do
+  set -- $w
+  eog "eog_bip_causal_t${1}_${2}" "$1" "$2" "$SUBJ" --eog-derivation bipolar --causal
+done
+eog eog_central_bip_causal 0.0 1.25 "$SUBJ" --eog-derivation bipolar --causal
+
 $PY scripts/dreyer_tests.py --root "$ROOT" --out "$ROOT/tests" | tee "$ROOT/logs/tests.log"

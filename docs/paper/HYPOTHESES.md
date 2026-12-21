@@ -149,3 +149,16 @@ Analizy dodane po runie (opisowe), żeby sprawdzić, czy D1 to oko, a nie wspól
 
 Zastrzeżenie do D3: okna mają różną długość (1,25 s i 2,75 s), a cechy to wariancja i średnia
 w oknie, więc krótkie zdarzenie (sakkada) waży więcej w krótszym oknie.
+
+Wyniki post hoc (EOG-only, VEOG i HEOG, kalibracja → online, 80 osób):
+- **Pochodne bipolarne, okno 0–1,25 s:** 56,9% (CI 55,0–58,8%) przy filtrze zero-fazowym i 62,1%
+  (59,8–64,6%) przy filtrze przyczynowym. D1 nie wynika ze wspólnej referencji.
+- **Przebieg w czasie, filtr przyczynowy:** 49–50% przed strzałką i do 0,25 s po niej, 63–64%
+  w 0,25–0,75 s (opóźnienie sakkady), 54–56% w 0,75–1,25 s, 60–61% w 1,25–2 s (po pojawieniu się
+  paska), 52–54% po 2 s.
+- **Filtr zero-fazowy** daje 57–63% już przed strzałką. To artefakt: jądro filtra 0,5–30 Hz ma 6,6 s
+  i rozmazuje sakkadę w obie strony w czasie.
+
+Konsekwencja dla H3: domyślny filtr EEG (7–30 Hz, jądro 1,65 s) też jest zero-fazowy, więc wycięcie
+0–0,5 s nie musi usuwać śladu sakkady z okna 0,5–4 s. To możliwe wyjaśnienie wyniku zerowego H3,
+do sprawdzenia filtrem przyczynowym (`causal: true`).

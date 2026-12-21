@@ -38,6 +38,8 @@ def main(argv=None):
     ap.add_argument("--band", type=float, nargs=2, default=(0.5, 30.0))
     ap.add_argument("--eog-derivation", default="native", choices=["native", "bipolar"],
                     help="bipolar: VEOG/HEOG without the shared reference (if the dataset has it)")
+    ap.add_argument("--causal", action="store_true",
+                    help="minimum-phase band-pass: no information flows backwards in time")
     ap.add_argument("--cross-subject", action="store_true",
                     help="leave one subject out instead of train -> test sessions")
     ap.add_argument("--out", required=True)
@@ -57,10 +59,12 @@ def main(argv=None):
         sources |= {r.source for r in records}
         if a.cross_subject:
             per, tr = run_eog_control_cross_subject(
-                records, tmin=a.tmin, tmax=a.tmax, band=tuple(a.band))
+                records, tmin=a.tmin, tmax=a.tmax, band=tuple(a.band),
+                phase="minimum" if a.causal else "zero")
         else:
             per, tr = run_eog_control(
-                records, train_s, test_s, tmin=a.tmin, tmax=a.tmax, band=tuple(a.band)
+                records, train_s, test_s, tmin=a.tmin, tmax=a.tmax, band=tuple(a.band),
+                phase="minimum" if a.causal else "zero",
             )
         per["dataset"] = tr["dataset"] = n
         per["subject_uid"], tr["subject_uid"] = per.subject, tr.subject
