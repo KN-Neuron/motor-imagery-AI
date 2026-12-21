@@ -196,6 +196,8 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
                 # regression quality per (subject, session) record: largest |coefficient|
                 "coef_abs_max": [r.coef_abs_max for r in reports if r.coef_abs_max is not None],
                 "n_coef_implausible": sum((r.coef_abs_max or 0) > COEF_PLAUSIBLE for r in reports),
+                "n_ica_excluded": [r.n_ica_excluded for r in reports
+                                   if r.n_ica_excluded is not None],
                 "note": next((r.note for r in reports if r.note), "")},
         "rejected": dict(rejected), "reject_artifacts": cfg.reject_artifacts, "n_trials": len(y),
         "data_source": source, "origins": origins[:20],

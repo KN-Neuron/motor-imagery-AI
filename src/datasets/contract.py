@@ -19,7 +19,7 @@ import pandas as pd
 
 DATASETS = ("physionet", "bci_iv_2a", "bci_iv_2b", "dreyer2023")
 MONTAGES = ("common22", "bipolar3", "all")  # "all": PhysioNet only, every channel (old-path comparison)
-EOG_METHODS = ("regression_eog", "regression_proxy", "highpass", "none")
+EOG_METHODS = ("regression_eog", "regression_proxy", "highpass", "ica_eog", "none")
 EOG_FIT_SOURCES = ("calibration", "session")
 EOG_DERIVATIONS = ("native", "bipolar")
 BIPOLAR_EOG_DATASETS = ("dreyer2023",)    # adapters that implement eog_derivation="bipolar"
@@ -95,6 +95,7 @@ class EogReport:
     # COEF_PLAUSIBLE an EEG channel would carry more of the eye signal than the electrode at the
     # eye, so the regression is fitting something other than ocular propagation.
     coef_abs_max: float | None = None
+    n_ica_excluded: int | None = None    # ica_eog: number of ocular components removed
 
 
 @dataclass

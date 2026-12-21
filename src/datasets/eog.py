@@ -67,6 +67,50 @@ def _regression_eog(raw: mne.io.BaseRaw, calibration: mne.io.BaseRaw | None, fit
     return out, report
 
 
+# components are flagged by z-scoring their EOG correlations, whose maximum is at most
+# (n - 1) / sqrt(n) for n components: with fewer than ~12 the default threshold 3 cannot be reached
+ICA_MIN_EEG = 16
+ICA_FIT_BAND = (1.0, 40.0)
+ICA_BAD_PTP = 5.0        # 2-s segments with peak-to-peak > 5 x the median are left out of the fit
+
+
+def _ica_eog(raw: mne.io.BaseRaw, eog: list[str],
+             seed: int = 0) -> tuple[mne.io.BaseRaw, EogReport]:
+    """FastICA on the EEG of one session, ocular components found by correlation with the EOG
+    channels (MNE ``find_bads_eog``, default z-score threshold) and removed. Fitted on a 1-40 Hz
+    copy without its largest-amplitude segments (MNE recommends a high-pass before ICA; large
+    non-ocular artefacts would otherwise take components), applied to the raw. Label-free."""
+    from mne.preprocessing import ICA
+
+    eeg = _names(raw, "eeg")
+    if not eog:
+        raise ValueError("ica_eog requires EOG channels; none are present in the raw.")
+    if len(eeg) < ICA_MIN_EEG:
+        raise ValueError(f"ica_eog needs at least {ICA_MIN_EEG} EEG channels, got {len(eeg)}")
+    fit = raw.copy().load_data().filter(*ICA_FIT_BAND, picks=["eeg", "eog"], verbose=False)
+    x = fit.get_data(picks="eeg")
+    n = int(2 * fit.info["sfreq"])
+    ptp = np.array([np.ptp(x[:, i:i + n], axis=1).max() for i in range(0, x.shape[1] - n + 1, n)])
+    bad = np.flatnonzero(ptp > ICA_BAD_PTP * np.median(ptp))
+    if len(bad):
+        fit.annotations.append(fit.first_time + bad * n / fit.info["sfreq"],
+                               [n / fit.info["sfreq"]] * len(bad), ["BAD_ica_fit"] * len(bad))
+    ica = ICA(n_components=len(eeg) - 1, method="fastica", random_state=seed, max_iter="auto")
+    ica.fit(fit, picks="eeg", decim=2, reject_by_annotation=True, verbose=False)
+    exclude, scores = ica.find_bads_eog(fit, ch_name=eog, verbose=False)
+    out = raw.copy().load_data()
+    ica.apply(out, exclude=exclude, verbose=False)
+    best = float(np.max(np.abs(scores))) if np.size(scores) else 0.0
+    report = EogReport(method="ica_eog", fit_source="session", n_fit_samples=int(fit.n_times),
+                       dropped=tuple(eog),
+                       note=f"{len(exclude)} ocular of {ica.n_components_} components "
+                            f"(max |r| with EOG {best:.2f}), "
+                            f"{len(bad)} segments left out of the fit",
+                       n_ica_excluded=len(exclude))
+    _drop(out, _names(out, "eog"))
+    return out, report
+
+
 def _regression_proxy(raw: mne.io.BaseRaw) -> tuple[mne.io.BaseRaw, EogReport]:
     proxy = [ch for ch in PROXY_CHANNELS if ch in raw.ch_names]
     out = raw.copy()
@@ -121,6 +165,8 @@ def remove_eog(raw: mne.io.BaseRaw, method: str, *, calibration: mne.io.BaseRaw 
         return _regression_eog(raw, calibration, fit, eog, fit_highpass)
     if method == "regression_proxy":
         return _regression_proxy(raw)
+    if method == "ica_eog":
+        return _ica_eog(raw, eog)
     if method == "highpass":
         return _highpass(raw, highpass)
     return _none(raw)

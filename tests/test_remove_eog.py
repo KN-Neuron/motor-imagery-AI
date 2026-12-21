@@ -86,3 +86,29 @@ def test_regression_reports_its_largest_coefficient():
         _, rep = remove_eog(raw, "regression_eog")
         assert abs(rep.coef_abs_max - gain) < 0.01
         assert (rep.coef_abs_max <= COEF_PLAUSIBLE) == plausible
+
+
+def test_ica_eog_removes_an_ocular_source_and_needs_enough_channels():
+    import mne
+    import numpy as np
+    import pytest
+
+    from src.datasets.eog import remove_eog
+    rng = np.random.RandomState(1)
+    fs, n, k = 250., 250 * 120, 20
+    blinks = np.zeros(n)
+    for t in rng.randint(0, n - 100, 60):                    # blink-like bumps
+        blinks[t:t + 100] += np.hanning(100) * 1e-4
+    mix = rng.uniform(0.1, 0.5, k)                           # propagation to each EEG channel
+    eeg = np.outer(mix, blinks) + rng.randn(k, n) * 5e-6
+    eog = blinks + rng.randn(n) * 1e-6
+    names = [f"E{i}" for i in range(k)] + ["EOG1"]
+    raw = mne.io.RawArray(np.vstack([eeg, eog]), mne.create_info(names, fs, ["eeg"] * k + ["eog"]),
+                          verbose=False)
+    out, rep = remove_eog(raw, "ica_eog")
+    assert rep.n_ica_excluded >= 1 and "EOG1" not in out.ch_names
+    before = abs(np.corrcoef(raw.get_data(picks="E0")[0], eog)[0, 1])
+    after = abs(np.corrcoef(out.get_data(picks="E0")[0], eog)[0, 1])
+    assert before > 0.5 and after < 0.2 * before
+    with pytest.raises(ValueError, match="at least"):
+        remove_eog(raw.copy().pick(["E0", "E1", "E2", "EOG1"]), "ica_eog")
