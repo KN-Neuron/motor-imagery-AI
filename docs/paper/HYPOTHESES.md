@@ -1,0 +1,37 @@
+# Hipotezy konfirmacyjne (ustalone 2026-12-02, przed runami na serwerze)
+
+Cztery hipotezy główne, sześć testów, korekta Holma na całej rodzinie, α = 0,05. Liczy je
+`scripts/confirmatory_tests.py` (faza `confirm` w `scripts/run_paper_night.sh`). Wszystkie pozostałe
+porównania (normalizacja i EA, porównanie modeli, transfer PhysioNet → 2a/2b, pooled, 2 vs 4 klasy przez
+ITR, koszt pisania, ablacja w szerokim paśmie, inne modele w H2 i H3) są opisowe: średnie z CI, bez
+wniosków z p. Ten plik i konfiguracja są zamrażane tagiem `paper-frozen-*` przed runami (F10 w
+`docs/paper/AUDIT.md`); zmiana po tagu wymaga nowego tagu i opisu w paperze.
+
+Jednostka analizy: osoba (trafność uśredniona po seedach). Model główny w H2 i H3: EEGNet
+(Lawhern i in. 2018, doi:10.1088/1741-2552/aace8c), wybrany przed runami.
+
+| | Hipoteza | Runy | Test | Zbiory |
+|---|---|---|---|---|
+| H1 | Klasyfikator na samych kanałach EOG daje trafność powyżej losowej, czyli w 2a/2b jest informacja o klasie w sygnale oka. | `eog_control_loso` (cross-subject LOSO, 0,5-30 Hz, regresja logistyczna) | Wilcoxon jednostronny, trafność > 0,5 | 2a, 2b (2 testy) |
+| H2 | Regresja EOG obniża trafność MI, czyli część wyniku bez regresji pochodzi z oka. | `session_bipolar3_no_eog` vs `session_bipolar3_regression_eog` (protokół sesyjny, 7-30 Hz, EEGNet) | Wilcoxon parowany jednostronny, none > regresja | 2a, 2b (2 testy) |
+| H3 | Wycięcie 0-0,5 s po wskazówce kosztuje więcej w PhysioNet (cel z boku ekranu) niż w 2a/2b (wskazówka na środku). | spadek na osobę: `window0_*` (0-4 s) minus baza 0,5-4 s, cross-subject (PhysioNet 5 foldów, 2a/2b LOSO), EEGNet | Mann-Whitney jednostronny, spadek PhysioNet > spadek 2a+2b | PhysioNet vs 2a+2b (1 test) |
+| H4 | Poziomy proxy oka (F7 - F8, 0,5-4 Hz, 0-4 s) dekoduje lewo/prawo lepiej niż ręce/nogi u tych samych osób. | `hands_feet_control`, `heog_lda` | Wilcoxon parowany jednostronny, lewo/prawo > ręce/nogi | PhysioNet (1 test) |
+
+Wielkość efektu: średnia różnica trafności z 95% CI (przedział t na osobach, w H3 przedział Welcha) i
+korelacja rangowo-dwuseryjna (Kerby 2014, doi:10.2466/11.IT.3.1).
+
+## Co wynik znaczy
+
+- H1 i H2 razem odpowiadają na pytanie, czy w 2a/2b oko może zawyżać wynik. H1 bez H2: informacja o
+  klasie w EOG jest, ale dekoder EEG jej nie używa (albo regresja jej nie usuwa).
+- H3 testuje wyjaśnienie z PhysioNet (boczny bodziec i sakkada) na zbiorach z centralną wskazówką.
+  Kierunek jednostronny wynika z tej hipotezy; spadek w PhysioNet jest już znany z eksploracji
+  (`docs/results.md`), nowa jest tylko część 2a/2b i różnica.
+- H4 jest jedynym testem tezy o oku w PhysioNet na danych, których nikt nie oglądał (runy 6, 10, 14).
+  Wynik pozytywny wzmacnia tezę, ale nie dowodzi jej: F7 i F8 rejestrują też czołowe EEG.
+
+## Ograniczenia mocy
+
+W 2a i 2b jest po 9 osób. Najmniejsze możliwe p jednostronnego Wilcoxona to 1/512 ≈ 0,002; po Holmie
+dla 6 testów pierwszy test musi mieć p < 0,0083, więc efekt musi wystąpić u prawie wszystkich 9 osób.
+Brak istotności w H1 lub H2 nie znaczy braku efektu; raportujemy wtedy efekt z CI i wynik per osoba.

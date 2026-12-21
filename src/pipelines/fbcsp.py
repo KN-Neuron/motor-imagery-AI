@@ -1,5 +1,8 @@
 """
-Filter Bank Common Spatial Patterns (FBCSP) — STUB.
+Filter Bank Common Spatial Patterns (FBCSP): legacy STUB, kept for the old 4-way pipeline imports.
+
+The working FBCSP used by the paper pipeline is ``src.eval.pipelines.FBCSP`` (registry names
+``fbcsp`` and ``fbcsp_mu_beta``); this module only keeps ``butter_bandpass_filter`` for old code.
 
 This module is a placeholder for the FBCSP pipeline (section 20 of the
 original notebook). The Butterworth bandpass filter is implemented;

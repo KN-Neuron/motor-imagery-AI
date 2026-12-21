@@ -1,0 +1,13 @@
+# BCI IV 2a/2b ablation, WITHOUT EOG handling: eog: none (channels dropped by the montage step, no filtering).
+dataset:
+  montage: bipolar3
+  reference: native
+  eog: none
+  band: [7.0, 30.0]
+  causal: false
+  sfreq: 160.0
+  tmin: 0.5
+  tmax: 4.0
+  normalization: zscore_subject_channel
+  reject_artifacts: false
+  keep_boundaries: true        # filter each run separately (no filtering across run joins)

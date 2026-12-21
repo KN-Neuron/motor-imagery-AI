@@ -59,11 +59,13 @@ def time_warp_epochs(
     rng: np.random.Generator | None = None,
 ) -> np.ndarray:
     """
-    Lightly stretch or compress the time axis via cubic spline resampling.
+    Stretch or compress the time axis around the epoch centre (cubic spline), same length out.
 
-    Each epoch gets an independent random scale factor drawn uniformly from
-    *scale_range*.  The output is resampled back to the original length so
-    the array shape is preserved.
+    Each epoch gets a random factor s from *scale_range*; the output at relative time t is the input
+    at 0.5 + (t - 0.5) * s, so s > 1 compresses (frequencies rise by s) and s < 1 stretches
+    (frequencies fall by s). Samples that would come from outside the epoch take the edge value.
+    (Before 2026-12-03 this function resampled the same [0, 1] interval and returned the input
+    almost unchanged; the module was not used by any pipeline.)
 
     Parameters
     ----------
@@ -77,19 +79,13 @@ def time_warp_epochs(
     """
     rng = rng or np.random.default_rng()
     n_ep, n_ch, n_t = X.shape
-    t_orig = np.linspace(0.0, 1.0, n_t)
+    t = np.linspace(0.0, 1.0, n_t)
     out = np.empty_like(X, dtype=np.float64)
-
     for i in range(n_ep):
         scale = float(rng.uniform(*scale_range))
-        n_new = max(2, int(round(n_t * scale)))
-        t_warped = np.linspace(0.0, 1.0, n_new)
-        t_out = np.linspace(0.0, 1.0, n_t)
-        for c in range(n_ch):
-            spline = CubicSpline(t_orig, X[i, c].astype(np.float64))
-            warped_ch = spline(t_warped)
-            out[i, c] = np.interp(t_out, t_warped, warped_ch)
-
+        t_src = np.clip(0.5 + (t - 0.5) * scale, 0.0, 1.0)
+        spline = CubicSpline(t, X[i].astype(np.float64), axis=-1)
+        out[i] = spline(t_src)
     return out.astype(X.dtype, copy=False)
 
 
@@ -209,11 +205,10 @@ def build_augmented_dataset(
         scale_range = tuple(aug.get("time_warp_scale_range", [0.92, 1.08]))
         mask = rng.random(len(X)) < prob
         if mask.any():
-            X_warped = X.copy()
+            # only the warped epochs are added (earlier versions appended unwarped duplicates too)
             idx = np.where(mask)[0]
-            X_warped[idx] = time_warp_epochs(X[idx], scale_range=scale_range, rng=rng)
-            X_list.append(X_warped)
-            y_list.append(y.copy())
+            X_list.append(time_warp_epochs(X[idx], scale_range=scale_range, rng=rng))
+            y_list.append(y[idx].copy())
             print(
                 f"  [aug] time warp: {mask.sum()}/{len(X)} epochs warped "
                 f"(prob={prob}, scale={scale_range})"

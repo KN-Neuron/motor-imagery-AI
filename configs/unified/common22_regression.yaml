@@ -1,0 +1,20 @@
+# PhysioNet + BCI IV 2a, 22 shared channels. regression_eog (2a) and regression_proxy (PhysioNet) are NOT
+# the same method: report them next to the highpass / none variants, never as one number.
+dataset:
+  montage: common22
+  reference: native
+  eog: regression_eog         # use regression_proxy for physionet
+  eog_fit: calibration        # falls back to session (logged) when there is no calibration block
+  band: [7.0, 30.0]
+  causal: false
+  sfreq: 160.0
+  tmin: 0.5
+  tmax: 4.0
+  normalization: zscore_subject_channel
+  reject_artifacts: false
+  keep_boundaries: true        # filter each run separately (no filtering across run joins)
+# PhysioNet has no EOG channels: regression on the frontal proxy channels instead (run_unified.py
+# applies these per dataset, so physionet and bci_iv_2a can run in one call).
+dataset_overrides:
+  physionet:
+    eog: regression_proxy
