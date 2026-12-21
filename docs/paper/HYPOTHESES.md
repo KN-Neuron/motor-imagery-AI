@@ -56,3 +56,19 @@ Pod nowym kryterium żadna komórka nie wskazuje wycieku. Oba kryteria są rapor
 W 2a i 2b jest po 9 osób. Najmniejsze możliwe p jednostronnego Wilcoxona to 1/512 ≈ 0,002; po Holmie
 dla 6 testów pierwszy test musi mieć p < 0,0083, więc efekt musi wystąpić u prawie wszystkich 9 osób.
 Brak istotności w H1 lub H2 nie znaczy braku efektu; raportujemy wtedy efekt z CI i wynik per osoba.
+
+## Analizy dodane po runie (2026-12-21, post hoc)
+
+Nie należą do rodziny konfirmacyjnej i nie zmieniają jej wyniku. Kod: `scripts/equivalence_tests.py`
+(faza `equivalence`), wyniki: `results/paper/equivalence/`.
+
+- **Równoważność (TOST, Schuirmann 1987, doi:10.1007/BF01068419; Lakens 2017,
+  doi:10.1177/1948550617697177).** Margines ±2 pp ustalony po obejrzeniu wyników, więc raportujemy też
+  granicę, przy której równoważność by zachodziła (największy moduł końca przedziału 90%), niezależną od
+  wyboru marginesu. Liczona per porównanie (Holm na całej tabeli) i dla każdej decyzji po uśrednieniu
+  różnic osoby po modelach i protokołach (Holm na tabeli decyzji).
+- **Minimalny wykrywalny efekt** testów H1–H4 przy mocy 0,8 (t sparowany jako przybliżenie Wilcoxona),
+  dla α = 0,05 i dla pierwszego kroku Holma (α/6).
+- **Transfer PhysioNet → 2a/2b i protokół sesyjny wobec LOSO** na tych samych osobach (tabele
+  `compare_transfer_*`). LOSO i transfer testują wszystkie próby osoby, protokół sesyjny tylko
+  późniejszą sesję, więc zbiory testowe nie są identyczne.

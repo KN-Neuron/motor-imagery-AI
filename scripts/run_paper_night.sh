@@ -35,6 +35,8 @@
 #   collect  last: everything under ROOT into ROOT/all_results.sqlite and ROOT/INDEX.md
 #   confirm  the four confirmatory hypotheses, Holm over the family (scripts/confirmatory_tests.py,
 #            docs/paper/HYPOTHESES.md); all other comparisons are descriptive
+#   equivalence  post hoc: TOST (±2 pp), minimal detectable effects of the confirmatory tests and one
+#            pooled effect per preprocessing decision (scripts/equivalence_tests.py)
 # Options (env): ROOT=results/paper  SEEDS="0 1 2 3 4"  EPOCHS=50  DEVICE=cuda|mps|cpu  DRY_RUN=1
 #                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)
 #                PIPES22="csp_lda_k4 ts_lr eegnet shallow"  PIPES4="csp_lda ts_lr eegnet shallow" (4 classes)
@@ -77,7 +79,7 @@ if [ "${PROFILE:-full}" = lean ]; then
   NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
 fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare residual norm norm_compare window window_compare multiclass typing null confirm collect}"
+PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare residual norm norm_compare window window_compare multiclass typing null confirm equivalence collect}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PATIENCE="${PATIENCE-10}"
@@ -258,6 +260,16 @@ for phase in $PHASES; do
         run "compare_within_bnci_$p" python scripts/compare_unified.py \
           --runs "hp=$ROOT/within_bipolar3_highpass_bnci" "reg=$ROOT/within_bipolar3_regression_eog_bnci" \
           --pipelines "$p" --reference "hp:$p" --out "$ROOT/compare_within_bnci_$p"
+      done
+      # post hoc: transfer from PhysioNet and the session protocol against LOSO, same 2a/2b subjects
+      # (LOSO and transfer test all trials of a subject, the session protocol only the later session)
+      for p in $PIPES; do
+        for t in 2a 2b; do
+          run "compare_transfer_${t}_$p" python scripts/compare_unified.py \
+            --runs "loso=$ROOT/within_bipolar3_highpass_bnci" "transfer=$ROOT/cross_physionet_to_bci_iv_$t" \
+                   "session=$ROOT/session_bipolar3_no_eog" --pipelines "$p" \
+            --reference "loso:$p" --out "$ROOT/compare_transfer_${t}_$p"
+        done
       done ;;
     norm)
       # normalization / alignment ablation on the cross-subject protocols (+ session); the z-score
@@ -350,6 +362,9 @@ for phase in $PHASES; do
       run null_control_report python scripts/null_control_report.py --root "$ROOT" --out "$ROOT/null_control" ;;
     confirm)
       run confirmatory python scripts/confirmatory_tests.py --root "$ROOT" --out "$ROOT/confirmatory" ;;
+    equivalence)
+      # post hoc: TOST, minimal detectable effects, pooled effect per decision (after all compares)
+      run equivalence python scripts/equivalence_tests.py --root "$ROOT" --out "$ROOT/equivalence" ;;
     collect)
       # everything under ROOT in one SQLite file plus ROOT/INDEX.md (the CSVs stay the source)
       run collect_results python scripts/collect_results.py --root "$ROOT" ;;
