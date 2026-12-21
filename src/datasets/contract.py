@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 DATASETS = ("physionet", "bci_iv_2a", "bci_iv_2b", "dreyer2023")
-MONTAGES = ("common22", "bipolar3", "all")  # "all": PhysioNet only, every channel (old-path comparison)
+MONTAGES = ("common22", "bipolar3", "all")  # "all": every EEG channel of one dataset (not 2b, not pooled)
 EOG_METHODS = ("regression_eog", "regression_proxy", "highpass", "ica_eog", "none")
 EOG_FIT_SOURCES = ("calibration", "session")
 EOG_DERIVATIONS = ("native", "bipolar")

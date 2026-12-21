@@ -39,7 +39,8 @@ def select_montage(raw: mne.io.BaseRaw, montage: str, dataset: str) -> tuple[mne
     Return (raw with exactly the montage channels, note). EOG must already be removed.
     ``common22``: COMMON22 in this order (physionet, bci_iv_2a only; bci_iv_2b -> ValueError).
     ``bipolar3``: channels named BIPOLAR3_NAMES; bci_iv_2b: native C3, Cz, C4 renamed; others:
-    mne.set_bipolar_reference from BIPOLAR3_PAIRS. ``all``: physionet only, unchanged copy.
+    mne.set_bipolar_reference from BIPOLAR3_PAIRS. ``all``: every EEG channel unchanged (not 2b);
+    channel sets differ between datasets, so not for pooling.
     A missing channel raises KeyError (never zero-filled). The note carries BIPOLAR3_NOTE for bipolar3.
     """
     if montage == "common22":
@@ -61,7 +62,7 @@ def select_montage(raw: mne.io.BaseRaw, montage: str, dataset: str) -> tuple[mne
                                        drop_refs=True, copy=True)
         return out.pick(BIPOLAR3_NAMES), BIPOLAR3_NOTE
     if montage == "all":
-        if dataset != "physionet":
-            raise ValueError(f"'all' montage is only available for dataset 'physionet', got {dataset!r}")
+        if dataset == "bci_iv_2b":     # 3 native bipolar channels: use bipolar3
+            raise ValueError("'all' montage is not available for dataset 'bci_iv_2b'")
         return raw.copy(), ""
     raise ValueError(f"unknown montage {montage!r}")
