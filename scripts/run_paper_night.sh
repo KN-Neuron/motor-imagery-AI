@@ -46,7 +46,11 @@
 #                README "Reproduce"); SMOKE and DRY_RUN never need the tag.
 #                PATIENCE=10 (early stopping), WEIGHT_DECAY=1e-4 (L2) for deep models; empty = off.
 #                JOBS=N: run the training steps N at a time (one GPU is shared; see scripts/run_queue.py);
-#                data are cached first, comparisons run after all training steps.
+#                data are cached first (PREP_JOBS=4 settings at a time), comparisons run after all
+#                training steps. Failed training steps get RETRIES=1 more attempt alone, at the end;
+#                STEP_TIMEOUT=<minutes> kills a hung step; THREADS=<n> CPU threads per job (default
+#                CPU count / JOBS); TIMINGS=<status.tsv> (default results/paper_smoke/status.tsv) starts
+#                the longest steps first.
 # Output: $ROOT/<run>/ (per_subject, per_trial, summary, run_meta, run.log), $ROOT/logs/<step>.log,
 #         $ROOT/status.tsv (step, start, end, exit code), $ROOT/env/ (git, pip freeze), $ROOT/compare_*/
 # Interrupted? Run the same command again: every run uses --resume, finished (pipeline, dataset) parts
@@ -370,7 +374,15 @@ for phase in $PHASES; do
   esac
 done
 if [ -n "$QUEUE" ]; then
-  python scripts/run_queue.py --jobs "$JOBS" --root "$ROOT" --main "$QUEUE/main.tsv" --post "$QUEUE/post.tsv"
+  # longest steps first by the timings of an earlier run (default: the smoke run), failed training
+  # steps retried alone (RETRIES), hung steps killed after STEP_TIMEOUT minutes (empty = no limit)
+  TIMINGS="${TIMINGS-results/paper_smoke/status.tsv}"
+  QOPTS=(--prep-jobs "${PREP_JOBS:-4}" --retries "${RETRIES:-1}")
+  [ -n "$TIMINGS" ] && [ -f "$TIMINGS" ] && [ "$TIMINGS" != "$ROOT/status.tsv" ] && QOPTS+=(--timings "$TIMINGS")
+  [ -n "$STEP_TIMEOUT" ] && QOPTS+=(--timeout "$STEP_TIMEOUT")
+  [ -n "$THREADS" ] && QOPTS+=(--threads "$THREADS")
+  python scripts/run_queue.py --jobs "$JOBS" --root "$ROOT" --main "$QUEUE/main.tsv" --post "$QUEUE/post.tsv" \
+    "${QOPTS[@]}"
 fi
 echo "##### ALL DONE $(date '+%F %T')"
 if [ -z "$DRY_RUN" ] && [ -f "$ROOT/status.tsv" ]; then
@@ -380,7 +392,9 @@ import pandas as pd
 s = pd.read_csv(sys.argv[1], sep="\t", names=["step", "start", "end", "rc"])
 s["minutes"] = (pd.to_datetime(s.end) - pd.to_datetime(s.start)).dt.total_seconds() / 60
 print(s[["step", "minutes", "rc"]].round(1).to_string(index=False))
-print(f"total {s.minutes.sum():.0f} min, failed steps: {list(s.step[s.rc != 0]) or 'none'}")
+s["base"] = s.step.str.split("@").str[0]   # "<step>@retryN" is a later attempt of <step>
+last = s.groupby("base", sort=False).tail(1)   # resumed runs append: the last attempt counts
+print(f"total {s.minutes.sum():.0f} min (sum over steps), failed steps: {list(last.base[last.rc != 0]) or 'none'}")
 if len(sys.argv) > 2 and sys.argv[2] == "smoke":
     print("smoke = 7 subjects, 1 seed, 1 epoch; the full run has all subjects (PhysioNet ~106),"
           " 5 seeds and 50 epochs: deep models scale roughly with subjects x seeds x epochs")

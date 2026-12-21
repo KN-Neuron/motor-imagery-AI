@@ -268,3 +268,39 @@ def test_run_queue_skips_steps_whose_data_preparation_failed(tmp_path):
     prep = [k for k in status if k.startswith("prepare_")]
     assert len(prep) == 1 and status[prep[0]] != 0
     assert status["bad"] == rq.SKIPPED and status["ok"] == 0
+
+
+def test_run_queue_retries_failed_steps_alone_and_kills_hung_ones(tmp_path):
+    rq = _script("run_queue")
+    py = sys.executable
+    root, flag = tmp_path / "root", tmp_path / "flag"
+    # "flaky" fails on the first attempt and passes on the retry; "hang" sleeps past the timeout
+    main_tsv = tmp_path / "main.tsv"
+    main_tsv.write_text(
+        f"flaky\t{py} -c \"import os,sys; f=r'{flag}'; e=os.path.exists(f); open(f,'w'); sys.exit(0 if e else 1)\"\n"
+        f"hang\t{py} -c \"import time; time.sleep(30)\"\n"
+        f"env\t{py} -c \"import os,sys; sys.exit(0 if os.environ['OMP_NUM_THREADS']=='3' else 7)\"\n")
+    import time
+    t = time.time()
+    assert rq.main(["--jobs", "3", "--root", str(root), "--main", str(main_tsv), "--no-prepare",
+                    "--retries", "1", "--timeout", str(1 / 60), "--threads", "3"]) == 0
+    assert time.time() - t < 10   # the 30 s step was killed (twice: first attempt and retry)
+    rows = [line.split("\t") for line in (root / "status.tsv").read_text().splitlines()]
+    rc = {r[0]: int(r[3]) for r in rows}
+    assert rc["flaky"] == 1 and rc["flaky@retry1"] == 0
+    assert rc["hang"] == rq.TIMEOUT and rc["hang@retry1"] == rq.TIMEOUT
+    assert rc["env"] == 0 and "env@retry1" not in rc
+
+
+def test_run_queue_longest_first_from_earlier_timings(tmp_path):
+    rq = _script("run_queue")
+    prev = tmp_path / "status.tsv"
+    prev.write_text("a\t2026-01-01 00:00:00\t2026-01-01 00:01:00\t0\n"
+                    "b\t2026-01-01 00:00:00\t2026-01-01 00:09:00\t0\n"
+                    "c\t2026-01-01 00:00:00\t2026-01-01 00:50:00\t1\n"     # failed: no timing
+                    "c@retry1\t2026-01-01 00:00:00\t2026-01-01 00:05:00\t0\n")
+    t = rq.load_timings(str(prev))
+    assert t == {"a": 1.0, "b": 9.0, "c": 5.0}
+    steps = [("new", "x"), ("a", "x"), ("c", "x"), ("b", "x")]
+    assert [n for n, _ in rq.longest_first(steps, t)] == ["b", "c", "a", "new"]
+    assert rq.longest_first(steps, {}) == steps
