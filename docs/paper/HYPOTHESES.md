@@ -115,3 +115,37 @@ Co wynik znaczy:
 - D2 pozytywne przy negatywnym D1: test EOG wykrywa przeciek, kiedy bodziec jest boczny (kontrola
   czułości metody).
 - D4: czy usunięcie oka zmienia dekodowanie EEG, gdy przeciek z paska istnieje.
+
+### Dreyer2023: problem z regresją EOG i analizy post hoc (2026-12-21, po runie)
+
+Wyniki planu (80 osób, `results/dreyer2023/tests/`):
+
+| | efekt | 95% CI | p Holm |
+|---|---|---|---|
+| D1 EOG-only 0–1,25 s | 58,6% | 56,6–60,7% | 9·10⁻¹¹ |
+| D2 EOG-only 1,25–4 s | 54,1% | 52,7–55,5% | 3·10⁻⁷ |
+| D3 okno z paskiem > okno centralne | −4,5 pp (odwrotnie niż przewidywano) | | 1,0 |
+| D4 EEGNet: none > regresja | +1,1 pp | 0,4–1,8 pp | 0,0009 |
+
+Przy D4 regresja obniża też trafność pozostałych modeli o 3–8 pp, w obu protokołach.
+
+Po runie sprawdziłem współczynniki regresji (`EOGRegression`, kanały FC3, CP3, FC4, CP4):
+- maks. |współczynnik| wynosi 2,4–6,0 w Dreyer2023, wobec 0,04–0,07 w 2b i 0,2–0,3 w 2a;
+- nie spadają do wartości fizjologicznych ani po filtrze górnoprzepustowym 0,5 Hz, ani w paśmie
+  0,5–30 Hz, ani przy pochodnych bipolarnych EOG;
+- kanały EEG mają u części osób szerokopasmowe artefakty (np. 50–140 µV/√Hz przy 2–10 Hz), wspólne
+  z kanałami okołoocznymi;
+- regresja usuwa je razem z sygnałem: moc FC3−CP3 w 7–30 Hz spada do 11–85%;
+- spadek trafności po regresji nie koreluje z trafnością EOG-only danej osoby (|ρ| ≤ 0,21).
+
+**Wniosek:** w tym zbiorze regresja EOG nie jest korektą oka, więc D4 i spadki 3–8 pp nie mówią nic
+o przecieku. Dodane opcje: `eog_fit_highpass` (domyślnie brak, jak dotąd) i `eog_derivation:
+bipolar` (Dreyer2023).
+
+Analizy dodane po runie (opisowe), żeby sprawdzić, czy D1 to oko, a nie wspólna referencja:
+- EOG-only na pochodnych bipolarnych (VEOG, HEOG; referencja się znosi), w obu oknach i między osobami;
+- przebieg w czasie: EOG-only bipolarny w oknach 0,25–1 s od 0 do 4 s. Szczyt ok. 0,2–0,5 s po
+  strzałce wskazywałby na sakkadę.
+
+Zastrzeżenie do D3: okna mają różną długość (1,25 s i 2,75 s), a cechy to wariancja i średnia
+w oknie, więc krótkie zdarzenie (sakkada) waży więcej w krótszym oknie.

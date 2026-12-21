@@ -29,7 +29,8 @@ def _ensure_reference(raw: mne.io.BaseRaw) -> None:
 
 
 def _regression_eog(raw: mne.io.BaseRaw, calibration: mne.io.BaseRaw | None, fit: str,
-                    eog: list[str]) -> tuple[mne.io.BaseRaw, EogReport]:
+                    eog: list[str], fit_highpass: float | None = None,
+                    ) -> tuple[mne.io.BaseRaw, EogReport]:
     if not eog:
         raise ValueError("regression_eog requires EOG channels; none are present in the raw.")
 
@@ -45,13 +46,16 @@ def _regression_eog(raw: mne.io.BaseRaw, calibration: mne.io.BaseRaw | None, fit
                 "falling back to fitting on the session raw."
             )
 
+    if fit_highpass is not None:   # coefficients from the signal above drifts and DC offsets
+        fit_raw.load_data().filter(fit_highpass, None, picks=["eeg", "eog"], verbose=False)
     _ensure_reference(fit_raw)
     reg = mne.preprocessing.EOGRegression(picks="eeg", picks_artifact="eog").fit(fit_raw)
     out = raw.copy()
     _ensure_reference(out)
     out = reg.apply(out, copy=False)
     report = EogReport(method="regression_eog", fit_source=source, fell_back=fell_back,
-                       n_fit_samples=int(fit_raw.n_times), dropped=tuple(eog))
+                       n_fit_samples=int(fit_raw.n_times), dropped=tuple(eog),
+                       note="" if fit_highpass is None else f"fitted above {fit_highpass} Hz")
     _drop(out, _names(out, "eog"))
     return out, report
 
@@ -100,13 +104,14 @@ def _none(raw: mne.io.BaseRaw) -> tuple[mne.io.BaseRaw, EogReport]:
 
 
 def remove_eog(raw: mne.io.BaseRaw, method: str, *, calibration: mne.io.BaseRaw | None = None,
-               fit: str = "session", highpass: float = 1.0) -> tuple[mne.io.BaseRaw, EogReport]:
+               fit: str = "session", highpass: float = 1.0,
+               fit_highpass: float | None = None) -> tuple[mne.io.BaseRaw, EogReport]:
     if method not in EOG_METHODS:
         raise ValueError(f"Unknown EOG method {method!r}; expected one of {EOG_METHODS}.")
 
     eog = _names(raw, "eog")
     if method == "regression_eog":
-        return _regression_eog(raw, calibration, fit, eog)
+        return _regression_eog(raw, calibration, fit, eog, fit_highpass)
     if method == "regression_proxy":
         return _regression_proxy(raw)
     if method == "highpass":

@@ -12,6 +12,10 @@ Trial: green cross at -3 s, beep at -1 s, red arrow at the centre at 0 s (the cu
 GDF 769/770) for 1.25 s, feedback bar from 1.25 s to 5 s. So up to 1.25 s after the cue the visual
 input is central (as in BCI IV 2a/2b); after that it is lateral and tied to the class.
 
+EOG electrodes are referenced to the left earlobe like the EEG. ``eog_derivation="bipolar"``
+replaces them with VEOG = EOG2 - EOG1 (above - below) and HEOG = EOG3 - (EOG1 + EOG2) / 2 (side
+electrode against the vertical pair), which cancel the shared reference.
+
 One record per (subject, run group): session ``acquisition`` (runs 1-2) and ``online`` (runs
 3-6), the calibration-then-use split of the original experiment. EMG channels are dropped.
 The authors flag A04, A09, A17, A29, A41, B78, B79 as noisy or faulty for neurophysiological
@@ -40,11 +44,22 @@ def _session_of(run_name: str) -> str:
     return "acquisition" if "acquisition" in run_name else "online"
 
 
+def bipolar_eog(raw: mne.io.BaseRaw) -> mne.io.BaseRaw:
+    """EOG1-3 (below, above, side of one eye) -> VEOG, HEOG; EEG unchanged."""
+    e1, e2, e3 = raw.get_data(picks=["EOG1", "EOG2", "EOG3"])
+    info = mne.create_info(["VEOG", "HEOG"], raw.info["sfreq"], "eog")
+    bip = mne.io.RawArray(np.vstack([e2 - e1, e3 - (e1 + e2) / 2]), info, verbose=False)
+    out = raw.copy().drop_channels(["EOG1", "EOG2", "EOG3"])
+    return out.add_channels([bip], force_update_info=True)
+
+
 def _record(subject: int, session: str, runs: list[tuple[str, mne.io.BaseRaw]],
-            keep_boundaries: bool) -> RawRecord:
+            keep_boundaries: bool, eog_derivation: str = "native") -> RawRecord:
     parts, rows = [], []
     for run_name, raw in runs:
         raw = raw.copy().pick(["eeg", "eog"])
+        if eog_derivation == "bipolar":
+            raw = bipolar_eog(raw)
         ann = raw.annotations
         cues = ann[np.isin(ann.description, CUE_CLASSES)]
         raw.set_annotations(cues)
@@ -77,5 +92,6 @@ def load_dreyer2023(cfg: DatasetConfig) -> list[RawRecord]:
             groups.setdefault(_session_of(name), []).append((name, raw))
         for session in ("acquisition", "online"):
             if session in groups:
-                records.append(_record(int(subject), session, groups[session], cfg.keep_boundaries))
+                records.append(_record(int(subject), session, groups[session], cfg.keep_boundaries,
+                                       cfg.eog_derivation))
     return records

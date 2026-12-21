@@ -21,6 +21,8 @@ DATASETS = ("physionet", "bci_iv_2a", "bci_iv_2b", "dreyer2023")
 MONTAGES = ("common22", "bipolar3", "all")  # "all": PhysioNet only, every channel (old-path comparison)
 EOG_METHODS = ("regression_eog", "regression_proxy", "highpass", "none")
 EOG_FIT_SOURCES = ("calibration", "session")
+EOG_DERIVATIONS = ("native", "bipolar")
+BIPOLAR_EOG_DATASETS = ("dreyer2023",)    # adapters that implement eog_derivation="bipolar"
 REFERENCES = ("native", "car")
 CLASS_NAMES = ("left_hand", "right_hand")  # default classes, y = 0, 1 (binary)
 # every cue class an adapter may annotate; ``DatasetConfig.classes`` picks a subset, y = its index
@@ -37,6 +39,13 @@ class DatasetConfig:
     eog: str = "highpass"
     eog_fit: str = "session"             # regression_eog only; falls back to session with a log line
     eog_highpass: float = 1.0            # `highpass` method cutoff, identical for all datasets
+    # regression_eog: high-pass (Hz) the data the coefficients are FITTED on (applied to the
+    # unfiltered raw); None fits on the raw as recorded (earlier behaviour). Recordings without
+    # hardware filters (Dreyer2023) carry DC offsets and drifts that otherwise set the coefficients.
+    eog_fit_highpass: float | None = None
+    # "native": EOG channels as recorded; "bipolar": derivations that cancel the shared reference
+    # (adapters that know their electrode layout; so far Dreyer2023: VEOG, HEOG)
+    eog_derivation: str = "native"
     band: tuple[float, float] = (7.0, 30.0)
     causal: bool = False
     sfreq: float = 160.0
@@ -102,7 +111,8 @@ def register_adapter(name: str, adapter: Adapter) -> None:
 
 
 def remove_eog(raw: mne.io.BaseRaw, method: str, *, calibration: mne.io.BaseRaw | None = None,
-               fit: str = "session", highpass: float = 1.0) -> tuple[mne.io.BaseRaw, EogReport]:
+               fit: str = "session", highpass: float = 1.0,
+               fit_highpass: float | None = None) -> tuple[mne.io.BaseRaw, EogReport]:
     """
     Continuous-signal EOG removal, label-free, BEFORE epoching and normalization. Returns a copy
     without any channel of type eog (and without proxy channels for ``regression_proxy``).
@@ -110,7 +120,8 @@ def remove_eog(raw: mne.io.BaseRaw, method: str, *, calibration: mne.io.BaseRaw 
     Implemented in ``src/datasets/eog.py``.
     """
     from src.datasets.eog import remove_eog as _impl
-    return _impl(raw, method, calibration=calibration, fit=fit, highpass=highpass)
+    return _impl(raw, method, calibration=calibration, fit=fit, highpass=highpass,
+                 fit_highpass=fit_highpass)
 
 
 def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedData:

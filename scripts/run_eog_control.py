@@ -36,6 +36,8 @@ def main(argv=None):
     ap.add_argument("--tmin", type=float, default=0.5)
     ap.add_argument("--tmax", type=float, default=4.0)
     ap.add_argument("--band", type=float, nargs=2, default=(0.5, 30.0))
+    ap.add_argument("--eog-derivation", default="native", choices=["native", "bipolar"],
+                    help="bipolar: VEOG/HEOG without the shared reference (if the dataset has it)")
     ap.add_argument("--cross-subject", action="store_true",
                     help="leave one subject out instead of train -> test sessions")
     ap.add_argument("--out", required=True)
@@ -47,7 +49,8 @@ def main(argv=None):
     for n in a.datasets:
         train_s, test_s = SESSION_SPLITS[n]
         cfg = DatasetConfig(subjects=tuple(a.subjects) if a.subjects else None,
-                            keep_boundaries=True)   # same trials as the unified configs
+                            keep_boundaries=True,   # same trials as the unified configs
+                            eog_derivation=a.eog_derivation)
         records = get_adapter(n)(cfg)
         if a.subjects:
             records = [r for r in records if r.subject in set(a.subjects)]

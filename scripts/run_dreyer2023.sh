@@ -58,4 +58,15 @@ for v in no_eog regression_eog; do
   done
 done
 
+# post hoc (added after the run, docs/paper/HYPOTHESES.md): EOG regression coefficients on the motor
+# channels are 2-6 here (0.04-0.3 in 2a/2b), so D4 does not test ocular removal. EOG-only with
+# bipolar derivations (no shared reference) and in short windows after the cue (saccade latency).
+eog eog_central_bip 0.0 1.25 "$SUBJ" --eog-derivation bipolar
+eog eog_feedback_bip 1.25 4.0 "$SUBJ" --eog-derivation bipolar
+eog eog_central_bip_loso 0.0 1.25 "$SUBJ" --eog-derivation bipolar --cross-subject
+for w in "0.0 0.25" "0.25 0.5" "0.5 0.75" "0.75 1.0" "1.0 1.25" "1.25 1.5" "1.5 2.0" "2.0 3.0" "3.0 4.0"; do
+  set -- $w
+  eog "eog_bip_t${1}_${2}" "$1" "$2" "$SUBJ" --eog-derivation bipolar
+done
+
 $PY scripts/dreyer_tests.py --root "$ROOT" --out "$ROOT/tests" | tee "$ROOT/logs/tests.log"

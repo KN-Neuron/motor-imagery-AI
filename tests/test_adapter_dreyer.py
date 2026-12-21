@@ -65,3 +65,39 @@ def test_pipeline_and_eog_features():
     rec = load_dreyer2023(DatasetConfig(subjects=(3,)))[0]
     f, y = eog_features(rec, 0.0, 1.25, (0.5, 30.0))
     assert f.shape == (8, 6) and y.tolist() == [0, 1] * 4
+
+
+def test_bipolar_eog_cancels_the_shared_reference():
+    from src.datasets.dreyer import bipolar_eog
+    raw = _run(0)
+    shared = np.random.RandomState(9).randn(raw.n_times) * 1e-4      # the earlobe reference
+    idx = [raw.ch_names.index(c) for c in ("EOG1", "EOG2", "EOG3")]
+    raw._data[idx] += shared
+    e1, e2, e3 = raw.get_data(picks=["EOG1", "EOG2", "EOG3"]) - shared
+    bip = bipolar_eog(raw.copy().pick(["eeg", "eog"]))
+    eog = [c for c, t in zip(bip.ch_names, bip.get_channel_types()) if t == "eog"]
+    assert eog == ["VEOG", "HEOG"]
+    assert np.allclose(bip.get_data(picks="VEOG")[0], e2 - e1)
+    assert np.allclose(bip.get_data(picks="HEOG")[0], e3 - (e1 + e2) / 2)
+    recs = load_dreyer2023(DatasetConfig(subjects=(3,), eog_derivation="bipolar"))
+    assert "VEOG" in recs[0].raw.ch_names and "EOG1" not in recs[0].raw.ch_names
+
+
+def test_bipolar_eog_only_where_the_adapter_supports_it():
+    with pytest.raises(ValueError, match="not available"):
+        load_dataset("bci_iv_2a", DatasetConfig(eog_derivation="bipolar"))
+
+
+def test_regression_fit_highpass_ignores_drift():
+    from src.datasets.eog import remove_eog
+    rng = np.random.RandomState(0)
+    n, fs = FS * 60, FS
+    t = np.arange(n) / fs
+    eog = rng.randn(n) * 5e-5
+    drift = 2e-3 * t / t[-1]                                      # slow drift in EEG only
+    eeg = 0.1 * eog + rng.randn(n) * 1e-6 + drift
+    info = mne.create_info(["C3", "EOG1"], fs, ["eeg", "eog"])
+    raw = mne.io.RawArray(np.vstack([eeg, eog]), info, verbose=False)
+    out, rep = remove_eog(raw, "regression_eog", fit_highpass=0.5)
+    resid = out.copy().filter(1, None, verbose=False).get_data(picks="C3")[0]
+    assert resid.std() < 3e-6 and "0.5 Hz" in rep.note
