@@ -43,12 +43,13 @@ def test_missing_channel_raises_keyerror():
         select_montage(raw, "bipolar3", "physionet")
 
 
-def test_all_montage_only_for_physionet():
-    raw = _eeg_only("physionet")
-    out, _ = select_montage(raw, "all", "physionet")
-    assert out.ch_names == raw.ch_names
+def test_all_montage_keeps_every_channel_except_in_2b():
+    for ds in ("physionet", "bci_iv_2a"):
+        raw = _eeg_only(ds)
+        out, _ = select_montage(raw, "all", ds)
+        assert out.ch_names == raw.ch_names
     with pytest.raises(ValueError):
-        select_montage(_eeg_only("bci_iv_2a"), "all", "bci_iv_2a")
+        select_montage(_eeg_only("bci_iv_2b"), "all", "bci_iv_2b")
 
 
 def test_input_not_modified():

@@ -21,7 +21,9 @@ from src.data.normalization import NORMALIZATIONS, normalize_subject
 from src.datasets.adapters import get_adapter
 from src.datasets.contract import (
     ALL_CLASSES,
+    BIPOLAR_EOG_DATASETS,
     DATASETS,
+    EOG_DERIVATIONS,
     EOG_FIT_SOURCES,
     EOG_METHODS,
     META_COLUMNS,
@@ -32,6 +34,7 @@ from src.datasets.contract import (
     UnifiedData,
     remove_eog,
 )
+from src.datasets.eog import COEF_PLAUSIBLE
 from src.datasets.montage import apply_reference, select_montage
 from src.logging_ui import data_badge, effective_source, set_data_source
 
@@ -62,12 +65,18 @@ def _validate(name: str, cfg: DatasetConfig) -> None:
             raise ValueError(f"unknown {what} '{value}', choose from {tuple(allowed)}")
     if cfg.normalization == "exp_moving_standardization":
         raise ValueError("exp_moving_standardization is a continuous-signal method, not supported here")
+    if cfg.eog_derivation not in EOG_DERIVATIONS:
+        raise ValueError(f"unknown eog_derivation {cfg.eog_derivation!r}, choose from {EOG_DERIVATIONS}")
+    if cfg.eog_derivation != "native" and name not in BIPOLAR_EOG_DATASETS:
+        raise ValueError(f"eog_derivation {cfg.eog_derivation!r} is not available for {name!r}")
     if cfg.norm_fit not in ("all", "first_n"):
         raise ValueError(f"norm_fit must be 'all' or 'first_n', got {cfg.norm_fit!r}")
     if cfg.norm_fit == "first_n" and cfg.norm_calib_trials < 2:
         raise ValueError(f"norm_calib_trials must be >= 2, got {cfg.norm_calib_trials}")
-    if not cfg.tmax > cfg.tmin >= 0:
-        raise ValueError(f"need 0 <= tmin < tmax, got ({cfg.tmin}, {cfg.tmax})")
+    # tmin < 0 (before the cue) only for time-resolved analyses; up to 2 s, inside every
+    # dataset's inter-trial interval
+    if not cfg.tmax > cfg.tmin >= -2.0:
+        raise ValueError(f"need -2 <= tmin < tmax, got ({cfg.tmin}, {cfg.tmax})")
     unknown = set(cfg.classes) - set(ALL_CLASSES)
     if unknown or len(cfg.classes) < 2 or len(set(cfg.classes)) != len(cfg.classes):
         raise ValueError(f"classes must be >= 2 distinct names from {ALL_CLASSES}, got {cfg.classes}")
@@ -90,7 +99,8 @@ def _process(rec: RawRecord, name: str, cfg: DatasetConfig, rejected: Counter, e
     raw = apply_reference(raw, cfg.reference, cfg.montage, name)
     if cal is not None:
         cal = apply_reference(cal, cfg.reference, cfg.montage, name)
-    raw, report = remove_eog(raw, cfg.eog, calibration=cal, fit=cfg.eog_fit, highpass=cfg.eog_highpass)
+    raw, report = remove_eog(raw, cfg.eog, calibration=cal, fit=cfg.eog_fit, highpass=cfg.eog_highpass,
+                             fit_highpass=cfg.eog_fit_highpass)
     eog_reports.append(report)
     if "eog" in raw.get_channel_types():
         raise RuntimeError("remove_eog left an EOG channel in the data")
@@ -182,8 +192,14 @@ def load_dataset(name: str, cfg: DatasetConfig | dict | None = None) -> UnifiedD
         "filter": {"band": tuple(cfg.band), "causal": cfg.causal,
                    "phase": "minimum" if cfg.causal else "zero"},
         "eog": {"method": cfg.eog, "fit": cfg.eog_fit, "highpass": cfg.eog_highpass,
+                "fit_highpass": cfg.eog_fit_highpass, "derivation": cfg.eog_derivation,
                 "fit_sources": dict(Counter(r.fit_source for r in reports)),
                 "n_fallbacks": sum(r.fell_back for r in reports),
+                # regression quality per (subject, session) record: largest |coefficient|
+                "coef_abs_max": [r.coef_abs_max for r in reports if r.coef_abs_max is not None],
+                "n_coef_implausible": sum((r.coef_abs_max or 0) > COEF_PLAUSIBLE for r in reports),
+                "n_ica_excluded": [r.n_ica_excluded for r in reports
+                                   if r.n_ica_excluded is not None],
                 "note": next((r.note for r in reports if r.note), "")},
         "rejected": dict(rejected), "reject_artifacts": cfg.reject_artifacts, "n_trials": len(y),
         "data_source": source, "origins": origins[:20],

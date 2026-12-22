@@ -6,7 +6,7 @@ or the seed. Average over seeds BEFORE calling these functions.
 from __future__ import annotations
 
 import numpy as np
-from scipy import stats
+from scipy import optimize, stats
 
 
 def binomial_threshold(n_trials: int, alpha: float = 0.05, chance: float = 0.5) -> float:
@@ -141,14 +141,57 @@ def holm(pvals: dict[str, float]) -> dict[str, float]:
     return out
 
 
+def paired_power(delta: float, sd_diff: float, n: int, alpha: float = 0.05,
+                 alternative: str = "two-sided") -> float:
+    """Power of a paired (or one-sample) t-test on ``n`` subjects for a true mean difference
+    ``delta`` with SD ``sd_diff`` of the per-subject differences (noncentral t).
+    ``alternative``: "two-sided" or "greater" (one-sided, delta > 0)."""
+    df, nc = n - 1, delta / sd_diff * np.sqrt(n)
+    if alternative == "greater":
+        return float(stats.nct.sf(stats.t.isf(alpha, df), df, nc))
+    tcrit = stats.t.isf(alpha / 2, df)
+    return float(stats.nct.sf(tcrit, df, nc) + stats.nct.cdf(-tcrit, df, nc))
+
+
 def n_subjects_paired(sd_diff: float, delta: float, alpha: float = 0.05, power: float = 0.8) -> int:
     """Subjects needed for a paired t-test to detect mean difference ``delta``
     given SD of the per-subject differences (noncentral t, two-sided)."""
     for n in range(3, 2000):
-        df = n - 1
-        nc = delta / sd_diff * np.sqrt(n)
-        tcrit = stats.t.isf(alpha / 2, df)
-        pw = stats.nct.sf(tcrit, df, nc) + stats.nct.cdf(-tcrit, df, nc)
-        if pw >= power:
+        if paired_power(delta, sd_diff, n, alpha) >= power:
             return n
     return -1
+
+
+def mde_paired(sd_diff: float, n: int, alpha: float = 0.05, power: float = 0.8,
+               alternative: str = "two-sided") -> float:
+    """Minimal detectable effect: the smallest true mean difference that a paired (or one-sample)
+    t-test on ``n`` subjects finds with probability ``power``, given the SD of the per-subject
+    differences. For a non-significant result it says which effects the data could have ruled
+    out. The signed-rank test used in the paper has asymptotic efficiency about 0.95 relative to t
+    for normal data, so its MDE is slightly larger."""
+    if not np.isfinite(sd_diff) or sd_diff <= 0 or n < 2:
+        return float("nan")
+    f = lambda d: paired_power(d, sd_diff, n, alpha, alternative) - power  # noqa: E731
+    hi = sd_diff / np.sqrt(n)            # noncentrality 1; doubled until the power is reached
+    while f(hi) < 0:
+        hi *= 2
+    return float(optimize.brentq(f, 1e-9 * sd_diff, hi))
+
+
+def tost_paired(a, b, margin: float, alpha: float = 0.05) -> dict:
+    """Equivalence test for paired data: two one-sided t-tests (Schuirmann 1987, J Pharmacokinet
+    Biopharm 15:657-680, doi:10.1007/BF01068419; Lakens 2017, Soc Psychol Personal Sci 8:355-362,
+    doi:10.1177/1948550617697177). H0: |mean(a - b)| >= margin; a small ``p`` means the mean
+    difference lies within +-margin. ``ci`` is the (1 - 2 alpha) t interval whose inclusion in
+    +-margin is the same decision; ``bound`` is the smallest margin equivalence would hold at."""
+    d = np.asarray(a, float) - np.asarray(b, float)
+    n, m = len(d), float(d.mean())
+    se = d.std(ddof=1) / np.sqrt(n) if n > 1 else np.nan
+    if not np.isfinite(se) or se == 0:
+        p = 0.0 if abs(m) < margin else 1.0
+        return {"mean_diff": m, "p": p, "ci": (m, m), "bound": abs(m)}
+    p_lo = stats.t.sf((m + margin) / se, n - 1)      # H0: diff <= -margin
+    p_hi = stats.t.cdf((m - margin) / se, n - 1)     # H0: diff >= +margin
+    half = stats.t.isf(alpha, n - 1) * se
+    return {"mean_diff": m, "p": float(max(p_lo, p_hi)), "ci": (m - half, m + half),
+            "bound": float(max(abs(m - half), abs(m + half)))}

@@ -23,4 +23,7 @@ def get_adapter(name: str) -> Adapter:
     if name == "bci_iv_2b":
         from src.datasets.bnci import load_bci_iv_2b
         return load_bci_iv_2b
+    if name == "dreyer2023":
+        from src.datasets.dreyer import load_dreyer2023
+        return load_dreyer2023
     raise ValueError(f"unknown dataset '{name}', choose from {DATASETS}")

@@ -51,6 +51,9 @@ Not re-downloaded here: loader stays `src/data/loading.py`. 64 monopolar channel
 Subjects: PhysioNet 1-3 (ERD: 20), BCI IV 2a and 2b 1-3 (CSP+LDA and the EOG-only control: all 9).
 Settings unless stated: `bipolar3`, `eog=highpass`, band 7-30 Hz, window 0.5-4.0 s after cue, 160 Hz.
 
+Note (2026-12-22): at 7-30 Hz the band-pass already removes what the `highpass` method (1 Hz) cuts, so
+the rows below labelled `highpass` are in effect without EOG removal (numbers unchanged).
+
 | Check | Result |
 |---|---|
 | Shape, sfreq | identical `(3, 560)`, 160 Hz in all three datasets |

@@ -5,7 +5,7 @@ DATA_DIR ?=
 CONFIG ?= configs/benchmark.yaml
 CFG_DATA = $(if $(DATA_DIR),--data-dir $(DATA_DIR),)
 
-.PHONY: all reproduce benchmark simulate report test env paper-env paper-fetch paper-check paper-smoke paper paper-dry paper-report
+.PHONY: all reproduce benchmark simulate report test env paper-env paper-fetch paper-check paper-smoke paper paper-dry paper-report post-hoc
 all:  # every experiment from scratch + figures + results/final/REPORT.md (GPU, hours); PHASES="..." selects phases
 	bash scripts/run_all.sh
 
@@ -52,3 +52,6 @@ paper-dry:  # print every command of the full matrix
 
 paper-report:  # status report PDF from existing results (no training); REPORT_PY needs reportlab
 	PY=$(PY) bash scripts/report/make_report.sh
+
+post-hoc:  # every post hoc analysis after paper-frozen-v2 + the executed notebook (needs results/paper); resumable
+	$(PAPER_ENV) bash scripts/run_post_hoc.sh

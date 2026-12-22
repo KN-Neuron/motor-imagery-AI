@@ -162,5 +162,6 @@ def run_unified(data: UnifiedData, mode: str, make_pipeline: Callable[[int], obj
                     for u, yt, p, pr in zip(uid[m_te], data.y[m_te], pred, proba[:, -1])]
             rows.extend(unit)
             if store is not None:
+                store.put_model(key, pipe, proba, y=data.y[m_te], subject_uid=uid[m_te])
                 store.put(key, unit)
     return aggregate_trials(rows)

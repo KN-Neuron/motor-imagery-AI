@@ -89,6 +89,7 @@ def run_nlnso(
                     for s, yt, p, pr in zip(subjects[m_te], y[m_te], pred, proba[:, -1])]
             trial_rows.extend(rows)
             if store is not None:
+                store.put_model(key, pipe, proba, y=y[m_te], subject=subjects[m_te])
                 store.put(key, rows)
     return aggregate_trials(trial_rows)
 

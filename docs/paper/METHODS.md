@@ -47,14 +47,24 @@ dataset name except the adapter that reads the files. Per subject and session:
      1983, doi:10.1016/0013-4694(83)90135-9; MNE `EOGRegression`). Coefficients are fitted on the EOG
      calibration block of the session in 2a and on the whole session in 2b, which has no separate block
      in our loader; no labels are used. The regression is fitted on the signal before band-pass
-     filtering.
+     filtering. Quality check (`scripts/eog_regression_qc.py`): the largest absolute coefficient of
+     each fit is reported; above 1 an EEG channel would carry more of the eye signal than the
+     electrode at the eye, so the fit follows other shared signals and is not read as ocular
+     correction. Largest coefficient per record: 2a at most 0.51, 2b at most 0.12 (all records
+     plausible); Dreyer2023 median 3.9, 159 of 160 records implausible (Section 5.6).
 3. **Montage** (`src/datasets/montage.py`). `bipolar3`: three bipolar derivations FC3-CP3, FCz-CPz and
    FC4-CP4 in PhysioNet and 2a, approximating the native bipolar C3, Cz, C4 channels of 2b; this is the
    only montage shared by all three datasets. `common22`: the 22 channels of 2a, used for PhysioNet and 2a
    only.
 4. **Band-pass** 7-30 Hz (main analysis) or 0.5-30 Hz (wideband ablation), zero-phase FIR (MNE
-   `firwin` design). Each recording run is filtered separately, so the filter never crosses the join of
-   two runs (`keep_boundaries: true`).
+   `firwin` design, Hamming window, transition bands chosen by MNE). Each recording run is filtered
+   separately, so the filter never crosses the join of two runs (`keep_boundaries: true`). A
+   zero-phase filter does not shift the signal in time but spreads it in both directions by up to
+   half its length (Widmann et al. 2015, doi:10.1016/j.jneumeth.2014.08.002): 1.65 s kernel at
+   7-30 Hz (about ±0.8 s), 6.6 s at 0.5-30 Hz (about ±3.3 s). Window boundaries are therefore not
+   sharp. Every statement about *when* information appears (window ablation 5.3, time courses 5.6)
+   is checked with a causal minimum-phase filter (`causal: true`), in which no later sample reaches an
+   earlier one.
 5. **Resampling** to 160 Hz (2a, 2b).
 6. **Epochs** 0.5-4.0 s after the cue (560 samples). The ablation in Section 5.3 uses 0-4.0 s.
 7. **Normalization** per channel by z-score over all epochs and time points of one subject and session
@@ -152,6 +162,27 @@ without and with EOG regression, at 7-30 Hz and 0.5-30 Hz. Caveats: the test is 
 EOG-only classifier, so eye information that this classifier misses (e.g. features other than the
 log-variance and mean of the EOG channels) can still appear as "EEG beyond EOG"; both regressions are
 fitted on the same trials they evaluate (in-sample, as the LR test requires). Descriptive.
+
+**5.6 Dreyer2023 (exploratory, `docs/paper/HYPOTHESES.md`).** 80 subjects of Dreyer et al. 2023
+(Sci Data 10:580, doi:10.1038/s41597-023-02445-z), real EOG at one eye, arrow at the centre for 1.25 s
+after the cue, then a feedback bar on the side of the task. Within subject, calibration runs 1-2 to
+online runs 3-6. EOG-only classifier (5.1) on bipolar derivations VEOG = above - below and HEOG = side
+- mean(above, below), which cancel the reference shared with the EEG; time course in windows of
+0.25-1 s with the causal filter. EOG regression fails the quality check here (Section 2), so the
+EEG-with-regression comparison is not interpreted; the conditional test 5.5 replaces it.
+
+**5.7 Spatial patterns (exploratory, `scripts/spatial_patterns.py`).** Two linear decoders on every
+EEG channel of the dataset (montage `all`: PhysioNet 64, 2a 22, Dreyer2023 27): shrinkage LDA on
+the mean of each channel in 8 time bins (slow potentials, eye movements) and CSP (pyriemann, on
+Ledoit-Wolf trial covariances) with log-variance and shrinkage LDA (rhythm power; Blankertz et al.
+2008, doi:10.1109/MSP.2008.4408441). Activation patterns A = Cov(features) w, not the weights (Haufe
+et al. 2014, NeuroImage 87:96-110, doi:10.1016/j.neuroimage.2013.10.067); for CSP the patterns of
+the two most discriminative filters. Channel weight = mean |A| (over time bins / the two filters),
+scaled to sum to 1. Fitted per subject and on all subjects at once (the cross-subject setting);
+accuracy of the latter per subject by 5-fold subject-grouped CV, compared between conditions
+(band 0.5-45 vs 7-30 Hz, window, no removal vs EOG regression in 2a / ICA in Dreyer2023) by paired
+Wilcoxon. A frontal-share index fixed before the analysis (most anterior channels vs C3-C4) proved
+insensitive to the lateral distribution of the eye signal and is not interpreted.
 
 ## 6. Statistics
 

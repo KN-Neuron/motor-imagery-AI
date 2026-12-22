@@ -142,7 +142,8 @@ def find_edf_files(
     desired_runs = desired_runs or ["R04", "R08", "R12"]
     pat = re.compile(r"^S(\d{3})(R\d{2})\.edf$", re.IGNORECASE)
     out: dict[str, list[str]] = {}
-    for dirname, _, filenames in os.walk(root):
+    for dirname, dirnames, filenames in os.walk(root):
+        dirnames.sort()  # deterministic subject order (os.walk order depends on the filesystem)
         for fn in sorted(filenames):
             m = pat.match(fn)
             if m and m.group(2).upper() in desired_runs:

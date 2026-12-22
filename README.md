@@ -2,9 +2,38 @@
 
 Author: Grzegorz Szczepanek. Developed within **KN Neuron**, Neuroinformatics Student Research Group, Wrocław University of Technology. Contributors: see the git history.
 
-Left/right-hand motor imagery classification on the [PhysioNet EEG Motor Movement/Imagery Dataset](https://physionet.org/content/eegmmidb/1.0.0/) (109 subjects, 64 channels, 160 Hz). The project started from a pipeline reporting 84% and turned into a study of what that number actually measured, under a strict subject-level protocol.
+Left/right-hand motor imagery classification on the [PhysioNet EEG Motor Movement/Imagery Dataset](https://physionet.org/content/eegmmidb/1.0.0/) (109 subjects, 64 channels, 160 Hz). The project started from a pipeline reporting 84% and turned into a study of what that number actually measured, under a strict subject-level protocol. It then grew into a paper study of ocular leakage in motor imagery decoding across five public datasets (next section).
 
-## Results at a glance
+## Paper study: ocular leakage across five datasets (December 2026)
+
+Question: how much of left/right motor imagery decoding comes from the eyes (gaze towards the target, saccades, blinks) rather than from the motor cortex, and does it depend on where the cue appears on the screen?
+
+| dataset | subjects | channels | cue | eye channels |
+|---|---|---|---|---|
+| PhysioNet EEGMMIDB | 105 | 64 | target on the left or right of the screen | none (F7 - F8 as a proxy) |
+| BCI Competition IV 2a | 9 | 22 + 3 EOG | central arrow | 3 EOG |
+| BCI Competition IV 2b | 9 | 3 bipolar + 3 EOG | central arrow | 3 EOG |
+| Dreyer et al. 2023 | 80 (7 of 87 flagged as faulty by the authors) | 27 + 3 EOG | central arrow, then a feedback bar on the side | 3 EOG (bipolar VEOG, HEOG) |
+| Stieger et al. 2021 | 62 (session 1) | 62 | target at the edge of the screen 2 s before the cursor | none |
+
+Four confirmatory hypotheses with six tests (Holm over the family) were fixed in [`docs/paper/HYPOTHESES.md`](docs/paper/HYPOTHESES.md) and the configuration was frozen (tag `paper-frozen-v2`) before the main run. Everything added later is marked there as post hoc, with its plan written before the analysis where possible (Dreyer2023, Stieger2021, class alternation, fold-split sensitivity). Main results (accuracy on unseen subjects or sessions, chance 50%):
+
+| finding | evidence |
+|---|---|
+| **The horizontal eye proxy decodes left/right far better than up/down** (H4, confirmed). | PhysioNet, same 105 subjects: F7 - F8 below 4 Hz is 27.6 pp [24.6, 30.6] more accurate for left/right (target on the side) than for both fists/feet (target at the top or bottom), p_holm = 8·10^-18. Replicated on Stieger2021 (62 subjects, another lab): 60.1% vs 49.1%, +11.0 pp [9.2, 12.8], p_holm < 10^-10, while a motor-channel model is at chance in the same window. |
+| **EOG carries the class even with a central cue.** | 2a, EOG channels only, cross-subject: 66.0% [58.4, 73.6], 9/9 subjects above chance with a causal filter, from ~0.25 s after the arrow (the confirmatory zero-phase test gave 59.1%, p = 0.051: the zero-phase filter smears the saccade over neighbouring trials). Dreyer2023: 62.1% [59.8, 64.6] in the first 1.25 s (bipolar EOG, causal filter). 2b: 54.9%, not significant. |
+| **Motor-cortex decoders at 7-30 Hz barely use it.** | Removing the eyes changes EEG accuracy by less than 1.4 pp: EOG regression in 2a/2b (H2, null) and ICA in 2a and Dreyer2023 (all five models equivalent within ±2 pp in Dreyer2023, TOST with Holm). Mu and beta bands carry the information and do not change with eye removal; only delta (1-4 Hz) loses accuracy (Dreyer2023 -2.4 pp). |
+| **Wide-band decoders do use it.** | The "84%" setting (64 channels, 0.5-45 Hz, from the cue): a linear model on mean amplitudes reaches 76% and its activation patterns (Haufe et al. 2014) peak at T9, FT7, F7, T7, the lateral frontal edge where horizontal eye movements project. In Dreyer2023 the same model drops from 69.8% to 59.6% when ICA removes the eye components (-10.2 pp [8.1, 12.4], p = 5·10^-13, 80 subjects). |
+| **EOG regression can fail silently.** | In Dreyer2023, 159 of 160 records have regression coefficients above 1 (2a: max 0.51, 2b: 0.12); regression removes broadband artefacts shared by EEG and EOG together with the signal and lowers accuracy by 3-8 pp. With ICA the drop disappears. Check the coefficients before trusting a regression result (`scripts/eog_regression_qc.py`). |
+| **Removing 0-0.5 s after the cue does not remove the eyes** (H3, null). | The drop is the same in PhysioNet and 2a/2b (+0.35 pp, p = 0.28; with a causal filter +0.9 pp, p = 0.10): on three bipolar channels at 7-30 Hz the first half second adds almost nothing anyway. |
+| **Results do not depend on the random fold assignment.** | PhysioNet with 10 different subject-to-fold draws: group means move by 0.65-1.42 pp, less than half of the CI over subjects; H4 is significant and H3 null under every draw. |
+| **PhysioNet trial order is not random.** | The class alternates in 75.5% of consecutive trials (2a 57%, Dreyer2023 57%), and EEG before the cue decodes the previous trial (54.4%, p_holm < 0.001). This does not inflate the motor imagery results (alternation vs repeat trials differ by less than 1 pp in all five models); the "84%" models are instead hurt by it: EEGNet in that setting (83.0%, the original number reproduced) scores 88.6% on repeat vs 81.1% on alternation trials (p = 8·10^-7), the linear amplitude model 83.6% vs 73.7%, because the gaze left on the previous target's side carries into the next trial. |
+
+Start with [`notebooks/final_report.ipynb`](notebooks/final_report.ipynb): the whole study as one story with the key figures (in Polish). Where everything is: results per analysis in `results/<analysis>/` (not in git, archived separately), the detailed notebook [`notebooks/motor_imagery.ipynb`](notebooks/motor_imagery.ipynb) (part 3: every analysis with figures, in Polish), methods in [`docs/paper/METHODS.md`](docs/paper/METHODS.md), plans and results in [`docs/paper/HYPOTHESES.md`](docs/paper/HYPOTHESES.md), open items in [`docs/paper/TODO.md`](docs/paper/TODO.md). Reproduce: `make paper` (main matrix, tag `paper-frozen-v2`), then `make post-hoc` (every later analysis and the notebook, tag `paper-frozen-v3`); see "Reproduce" below.
+
+## Origin: the 84% on PhysioNet
+
+### Results at a glance
 
 Accuracy on unseen subjects, left vs right hand, chance 50%. Brackets: 95% bootstrap CI over subjects.
 
@@ -19,7 +48,7 @@ Accuracy on unseen subjects, left vs right hand, chance 50%. Brackets: 95% boots
 
 Rows 2 to 6 are the same protocol and the same subjects, so they are comparable. Row 1 used a single small holdout.
 
-## Main findings
+### Main findings
 
 All numbers are accuracy on unseen subjects (N = 106), mean over subjects with a 95% bootstrap CI over subjects. Chance is 50%.
 
@@ -69,7 +98,7 @@ Split subject IDs into 5 groups (~21 subjects each), before any processing. Repe
 
 ```bash
 poetry install                       # or: pip install -r requirements.txt
-make test                            # 102 tests, ~3 min, no data needed
+make test                            # 299 tests, ~5 min, no data needed
 make all                             # everything from scratch (GPU, several hours): results/final/
 ```
 
@@ -89,6 +118,8 @@ make paper MNE_DATA=/data/mne DATA_DIR=/data/eegmmidb            # full matrix, 
 Before the full run, freeze the configuration: commit, then `git tag -a paper-frozen-v1 -m "configuration fixed before confirmatory runs"` and push the tag. `make paper` refuses to start without a `paper-frozen-*` tag on HEAD or with modified code in `src`, `scripts`, `configs` (`ALLOW_UNFROZEN=1` overrides; such results are exploratory), and the tag is saved in `run_meta.json` and `env/git.txt`. Window, band and channels were chosen on PhysioNet folds and classical models on 2a/2b were previewed (`results/preview`), so PhysioNet and the classical 2a/2b numbers are exploratory; confirmatory are only results of the frozen configuration not seen before the tag. The four confirmatory hypotheses and their six tests (Holm over the family) are fixed in [`docs/paper/HYPOTHESES.md`](docs/paper/HYPOTHESES.md) and computed by `scripts/confirmatory_tests.py` (phase `confirm`); every other comparison is descriptive.
 
 On one GPU, `JOBS=6 make paper ...` trains six runs at a time (small models leave the card mostly idle; data are cached first, comparisons run afterwards, see `scripts/run_queue.py`), and `PROFILE=lean` keeps seeds 0-2, drops Shallow and runs the normalization ablation with classical models plus EEGNet in LOSO 2a/2b only. Deep models use early stopping (`PATIENCE=10`, best epoch restored) and L2 weight decay (`WEIGHT_DECAY=1e-4`); with `--resume` every finished (fold, seed) is saved, so a crash loses at most one training. `make paper-check` only checks versions and files (no network); the night script runs the same check before starting and stops if anything is missing (`SKIP_PREFLIGHT=1` to override). `make paper-dry` prints every command. A subset: `PHASES="session eog compare" SEEDS=0 DEVICE=mps bash scripts/run_paper_night.sh`. On GPU, install the CUDA build of the pinned torch version before `make paper-env`.
+
+After the main matrix, `make post-hoc MNE_DATA=... DATA_DIR=...` (`scripts/run_post_hoc.sh`) runs every later analysis in order: Dreyer2023, H1/H3 with the causal filter, ICA, the regression check, spatial patterns, EEG in time and bands, Stieger2021 (downloads session 1, ~38 GB), class alternation, fold-split sensitivity, and executes the notebook. Finished steps are skipped; the commit and `pip freeze` go to `results/post_hoc/`.
 
 Everything lands in `results/paper/` (one directory per run, `logs/`, `status.tsv`, `env/`). Every run uses `--resume`, so after a crash the same command continues from the last finished (pipeline, dataset). Each run directory holds `per_subject.csv` (with `subject_uid`), `per_trial.csv`, `summary.csv`, `run.log` and `run_meta.json` (git commit, package versions, preprocessing code hash, all settings).
 
@@ -191,13 +222,13 @@ src/data/         loading, preprocessing, per-subject normalization
 src/models/       EEGNet, ShallowConvNet, EEGNet-Transformer
 src/replication/  replication of the CNN-GRU 5-class setup
 src/ba/           BrainAccess module (not validated on real data yet)
-src/datasets/     one loader for PhysioNet and BCI IV 2a / 2b (docs/datasets.md)
-scripts/          run_all.sh, run_paper_night.sh, benchmarks, figures, reports
+src/datasets/     one loader for PhysioNet, BCI IV 2a / 2b and Dreyer2023 (docs/datasets.md); Stieger2021 cue epochs
+scripts/          run_all.sh, run_paper_night.sh, run_post_hoc.sh, analyses, figures, reports
 configs/          one YAML per experiment
-tests/            102 tests, incl. end-to-end on synthetic EDF files
-docs/             lab notebook, research plan, protocol, related work
+tests/            299 tests, incl. end-to-end on synthetic EDF files
+docs/             lab notebook, research plan, protocol, related work; docs/paper/: hypotheses, methods, TODO
 train.py ...      the 4-way pipeline (see above and docs/legacy_pipeline.md)
-notebooks/        exploratory notebooks (see notebooks/README.md)
+notebooks/        final_report.ipynb: the study in one story; motor_imagery.ipynb: data, pipeline, every analysis; archive/ = old exploration
 ```
 
 ## Documentation
@@ -213,7 +244,10 @@ notebooks/        exploratory notebooks (see notebooks/README.md)
 
 ## Limitations
 
-* EEGMMIDB has no EOG channel and no fixation instruction, so the eye explanation of the old 84% cannot be separated from frontal EEG and slow cortical potentials below 4 Hz on this data. A natural control within the same dataset (runs 6/10/14, target at the top or bottom, `scripts/run_hands_feet_control.py`) is prepared but not run yet. A dedicated protocol (central cue, fixation, recorded EOG) is the planned next step.
+* EEGMMIDB and Stieger2021 have no EOG channel, so there the eye explanation rests on the frontal proxy and on controls (target position, time course, activation patterns); frontal EEG and slow cortical potentials cannot be fully excluded. The direct evidence comes from the datasets with EOG (2a, 2b, Dreyer2023). A dedicated protocol (central cue, fixation, recorded EOG) is the planned next step.
+* 2a and 2b have 9 subjects each: the smallest one-sided Wilcoxon p is 0.002, so their null results are weak evidence of absence (minimum detectable effects in `docs/paper/HYPOTHESES.md`).
+* The post hoc analyses were run after seeing the confirmatory results; they are labelled as such and their p-values are not part of the confirmatory family.
+* Data licences: BNCI 2a/2b CC BY-ND 4.0, Dreyer2023 CC BY 4.0, Stieger2021 CC BY-NC 4.0 (non-commercial); raw data are never committed.
 * Own BrainAccess recordings are too short (one subject, minutes) for any conclusion; the BrainAccess code is prepared for larger data and untested on real recordings.
 * `train.py` was not re-run end to end after the refactoring; the numbers in this README come from `src/eval/` (N-LNSO), apart from its original 84.3% holdout result.
 

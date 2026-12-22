@@ -3,8 +3,10 @@ import hashlib
 import json
 import os
 import re
+import warnings
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 
@@ -49,8 +51,51 @@ class FoldStore:
         pd.DataFrame(rows, columns=TRIAL_COLUMNS).to_csv(tmp, index=False)
         os.replace(tmp, p)
 
+    def put_model(self, key: str, pipe, proba, **arrays) -> None:
+        """Keep the fitted model of a (fold, seed) unit and its full test probabilities next to the
+        trial rows (``models/<key>.pt`` for torch models, ``.joblib`` otherwise). ``arrays``: e.g.
+        y and subject of the test trials, so the file is self-describing. Never fails the run;
+        MI_SAVE_MODELS=0 turns it off."""
+        if os.environ.get("MI_SAVE_MODELS", "1") == "0":
+            return
+        try:
+            save_model(self.dir / "models" / re.sub(r"[^A-Za-z0-9_.-]", "_", key), pipe, proba, **arrays)
+        except Exception as e:  # noqa: BLE001 - a model that cannot be saved must not cost the result
+            warnings.warn(f"model of {key} not saved: {e!r}", stacklevel=2)
+
     def __len__(self) -> int:
         return len(list(self.dir.glob("*.csv")))
+
+
+def save_model(stem: Path, pipe, proba, **arrays) -> Path:
+    """Torch pipelines: state_dict (on CPU), hyperparameters, training history; any other pipeline:
+    the whole fitted object through joblib. Both with ``proba`` (test trials x classes) and
+    ``arrays``. Written atomically (temporary file, then rename)."""
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    data = {"proba": np.asarray(proba), **{k: np.asarray(v) for k, v in arrays.items()},
+            "pipeline_class": type(pipe).__name__}
+    model = getattr(pipe, "model", None)
+    try:
+        import torch
+        is_torch = isinstance(model, torch.nn.Module)
+    except ImportError:  # pragma: no cover
+        is_torch = False
+    if is_torch:
+        hp = {k: v for k, v in vars(pipe).items()
+              if isinstance(v, (int, float, str, bool, type(None))) and not k.startswith("_")}
+        hist = getattr(pipe, "history_", None)
+        data.update(state_dict={k: v.detach().cpu() for k, v in model.state_dict().items()},
+                    module_class=type(model).__name__, hparams=hp,
+                    history=hist.to_dict("list") if hist is not None else None)
+        path, tmp = stem.with_suffix(".pt"), stem.with_suffix(".pt.tmp")
+        torch.save(data, tmp)
+    else:
+        import joblib
+        data["model"] = pipe
+        path, tmp = stem.with_suffix(".joblib"), stem.with_suffix(".joblib.tmp")
+        joblib.dump(data, tmp, compress=3)
+    os.replace(tmp, path)
+    return path
 
 
 def fold_store(out_dir, label: str, h: str) -> FoldStore:

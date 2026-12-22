@@ -41,7 +41,7 @@ def _opt(cmd, name):
 def test_matrix_is_well_formed(tmp_path):
     cmds = _dry(tmp_path)
     unified = [c for c in cmds if c[1] == "scripts/run_unified.py"]
-    assert len(unified) == 17 + 21 + 3 + 2  # + normalization + window + exclusion sensitivity
+    assert len(unified) == 17 + 21 + 3 + 2 + 4  # + normalization + window + exclusion sensitivity + null
     cfgs = [_opt(c, "--config")[0] for c in unified if _opt(c, "--mode") == ["session"]]
     # highpass equals none at 7-30 Hz: in session mode only as the z-score baseline of the
     # normalization ablation, never in an EOG comparison
@@ -69,7 +69,10 @@ def test_matrix_is_well_formed(tmp_path):
     assert len(typing) == 5          # one per model in PIPES
     hf = [c for c in cmds if c[1] == "scripts/run_hands_feet_control.py"]
     conf = [c for c in cmds if c[1] == "scripts/confirmatory_tests.py"]
-    assert len(conf) == 1 and cmds.index(conf[0]) == len(cmds) - 1     # last, after all runs
+    assert len(conf) == 1 and cmds.index(conf[0]) == len(cmds) - 3     # after all runs
+    equiv = [c for c in cmds if c[1] == "scripts/equivalence_tests.py"]   # post hoc, after compares
+    assert len(equiv) == 1 and cmds.index(equiv[0]) == len(cmds) - 2
+    assert cmds[-1][1] == "scripts/collect_results.py"              # then collect everything
     assert _opt(conf[0], "--root") == [str(tmp_path / "paper")]
     assert len(hf) == (1 if os.environ.get("DATA_DIR") else 0)
     for c in typing:
@@ -81,7 +84,8 @@ def test_matrix_is_well_formed(tmp_path):
     # 3 per model (5 models incl. fbcsp_mu_beta) + within_bnci per model (5) + binary vs full
     # + 5 protocols x 3 models (normalization) + window: 3 protocols x 5 models
     # + exclusions: 2 classical models + wide-band-only fbcsp (1)
-    assert len(compare) == 3 * 5 + 5 + 1 + 5 * 3 + 3 * 5 + 2 + 1
+    # + transfer and session vs LOSO: 5 models x 2 target datasets
+    assert len(compare) == 3 * 5 + 5 + 1 + 5 * 3 + 3 * 5 + 2 + 1 + 5 * 2
     wb_unified = [c for c in unified if "bipolar3_wb_" in _opt(c, "--config")[0]]
     assert wb_unified and all("fbcsp" in _opt(c, "--pipelines") for c in wb_unified)
     assert all("fbcsp_mu_beta" in _opt(c, "--pipelines") for c in unified

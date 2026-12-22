@@ -63,7 +63,7 @@ Z innych branchy (nie moje): `src/data/augmentation.py`, notebooki EDA/Hjorth, `
 - Deep ConvNet przy oknie 2 s nie uczy się; Shallow może być zaniżony (brak regularyzacji).
 - Listy kanałów MIDI16/MAXI32 są założeniem; część cytowań w `docs/related_work.md` "do weryfikacji"; `poetry.lock` nieodświeżony.
 - Wybór konfiguracji (okno, pasmo, kanały, regresja EOG) po obejrzeniu wyników N-LNSO: liczby MI są eksploracyjne.
-- Notebooki poza `notebooks/archive_leakage/`: patrz `notebooks/README.md`.
+- Notebooki: `notebooks/motor_imagery.ipynb` (dane, pipeline, wyniki); stare w `notebooks/archive/` (patrz `notebooks/README.md`).
 - Wnioski o ruchach oczu: `docs/lab_notebook.md`, sekcja 4.
 
 ### Uruchamianie

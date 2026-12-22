@@ -25,6 +25,7 @@ def eog_features(
     band: tuple[float, float] = (0.5, 30.0),
     classes=CLASS_NAMES,
     return_trials: bool = False,
+    phase: str = "zero",
 ):
     """(features (n_trials, 2 * n_eog), y) for the cues of ``classes`` in one record; y = index in
     ``classes`` (default 0 left, 1 right). ``return_trials=True`` adds a third element, the
@@ -33,7 +34,9 @@ def eog_features(
     if "eog" not in rec.raw.get_channel_types():
         raise ValueError(f"{rec.dataset} S{rec.subject:02d}: record has no EOG channels")
     raw = rec.raw.copy().pick("eog")
-    raw.filter(band[0], band[1], picks="eog", verbose=False)
+    # phase="minimum": causal filter, nothing after a sample leaks into it (zero-phase smears a
+    # step, e.g. a saccade, backwards in time by up to the filter length)
+    raw.filter(band[0], band[1], picks="eog", phase=phase, verbose=False)
     event_id = {c: i + 1 for i, c in enumerate(classes)}
     present = set(raw.annotations.description)
     events, _ = mne.events_from_annotations(
@@ -78,6 +81,7 @@ def run_eog_control(
     tmin: float = 0.5,
     tmax: float = 4.0,
     band: tuple[float, float] = (0.5, 30.0),
+    phase: str = "zero",
     name: str = "eog_only_lr",
     classes=CLASS_NAMES,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -98,7 +102,8 @@ def run_eog_control(
             s = str(r.session)
             role = "train" if s in train_sessions else "test" if s in test_sessions else None
             if role:
-                f, y, t = eog_features(r, tmin, tmax, band, classes, return_trials=True)
+                f, y, t = eog_features(r, tmin, tmax, band, classes, return_trials=True,
+                                       phase=phase)
                 parts[role].append((f, y, np.full(len(y), s, dtype=object), t))
         if not parts["train"] or not parts["test"]:
             continue
@@ -146,6 +151,7 @@ def run_eog_control_cross_subject(
     tmin: float = 0.5,
     tmax: float = 4.0,
     band: tuple[float, float] = (0.5, 30.0),
+    phase: str = "zero",
     name: str = "eog_only_lr_loso",
     classes=CLASS_NAMES,
     n_outer: int = 0,
@@ -158,7 +164,7 @@ def run_eog_control_cross_subject(
 
     feats, ys, uids = [], [], []
     for r in records:
-        f, y = eog_features(r, tmin, tmax, band, classes)
+        f, y = eog_features(r, tmin, tmax, band, classes, phase=phase)
         feats.append(f)
         ys.append(y)
         uids += [f"{r.dataset}:{r.subject:02d}"] * len(y)

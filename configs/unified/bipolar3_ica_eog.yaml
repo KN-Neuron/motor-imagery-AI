@@ -1,0 +1,17 @@
+# Second ocular-removal method (post hoc, docs/paper/HYPOTHESES.md): ICA, components correlated
+# with the EOG removed (src/datasets/eog.py, ica_eog). Otherwise identical to bipolar3_no_eog.yaml.
+# Needs >= 8 EEG channels before the montage, so BCI IV 2a and Dreyer2023, not 2b (3 channels).
+dataset:
+  montage: bipolar3
+  reference: native
+  eog: ica_eog
+  band: [7.0, 30.0]
+  causal: false
+  sfreq: 160.0
+  tmin: 0.5
+  tmax: 4.0
+  normalization: zscore_subject_channel
+  reject_artifacts: false
+  keep_boundaries: true        # filter each run separately (no filtering across run joins)
+dataset_overrides:
+  dreyer2023: {eog_derivation: bipolar}   # VEOG/HEOG without the reference shared with the EEG

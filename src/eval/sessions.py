@@ -20,6 +20,7 @@ from src.eval.nlnso import aggregate_trials, collect_history, predicted_labels
 SESSION_SPLITS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "bci_iv_2a": (("T",), ("E",)),
     "bci_iv_2b": (("1", "2", "3"), ("4", "5")),
+    "dreyer2023": (("acquisition",), ("online",)),   # calibration runs 1-2 -> online runs 3-6
 }
 
 
@@ -129,6 +130,8 @@ def run_cross_session(
             rows.extend(unit)
             keys.extend(te_keys)
             if store is not None:
+                store.put_model(key, pipe, proba, y=data.y[m_te], session=session[m_te],
+                                trial=trial_id[m_te])
                 store.put(key, unit)
     if not rows:
         raise ValueError(f"[{name}] no subject has both train and test sessions")

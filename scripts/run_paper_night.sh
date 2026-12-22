@@ -30,8 +30,13 @@
 #   window   window ablation: 0-4 s vs 0.5-4 s after the cue (lateral visual cue in PhysioNet,
 #            central cue in 2a/2b) on within PhysioNet, LOSO 2a/2b and session 2a/2b
 #   window_compare  each window0 run vs its 0.5-4 s baseline, per protocol and model
+#   null     null control: session, within (PhysioNet, 2a/2b LOSO) and pooled with permuted training
+#            labels (PIPES_NULL), chance accuracy expected; scripts/null_control_report.py
+#   collect  last: everything under ROOT into ROOT/all_results.sqlite and ROOT/INDEX.md
 #   confirm  the four confirmatory hypotheses, Holm over the family (scripts/confirmatory_tests.py,
 #            docs/paper/HYPOTHESES.md); all other comparisons are descriptive
+#   equivalence  post hoc: TOST (±2 pp), minimal detectable effects of the confirmatory tests and one
+#            pooled effect per preprocessing decision (scripts/equivalence_tests.py)
 # Options (env): ROOT=results/paper  SEEDS="0 1 2 3 4"  EPOCHS=50  DEVICE=cuda|mps|cpu  DRY_RUN=1
 #                PIPES="csp_lda_k2 ts_lr eegnet shallow" (3-channel runs)
 #                PIPES22="csp_lda_k4 ts_lr eegnet shallow"  PIPES4="csp_lda ts_lr eegnet shallow" (4 classes)
@@ -46,7 +51,11 @@
 #                README "Reproduce"); SMOKE and DRY_RUN never need the tag.
 #                PATIENCE=10 (early stopping), WEIGHT_DECAY=1e-4 (L2) for deep models; empty = off.
 #                JOBS=N: run the training steps N at a time (one GPU is shared; see scripts/run_queue.py);
-#                data are cached first, comparisons run after all training steps.
+#                data are cached first (PREP_JOBS=4 settings at a time), comparisons run after all
+#                training steps. Failed training steps get RETRIES=1 more attempt alone, at the end;
+#                STEP_TIMEOUT=<minutes> kills a hung step; THREADS=<n> CPU threads per job (default
+#                CPU count / JOBS); TIMINGS=<status.tsv> (default results/paper_smoke/status.tsv) starts
+#                the longest steps first.
 # Output: $ROOT/<run>/ (per_subject, per_trial, summary, run_meta, run.log), $ROOT/logs/<step>.log,
 #         $ROOT/status.tsv (step, start, end, exit code), $ROOT/env/ (git, pip freeze), $ROOT/compare_*/
 # Interrupted? Run the same command again: every run uses --resume, finished (pipeline, dataset) parts
@@ -70,7 +79,7 @@ if [ "${PROFILE:-full}" = lean ]; then
   NORM_DL="${NORM_DL-eegnet}"            # deep model of the normalization ablation, LOSO 2a/2b only
 fi
 ROOT="${ROOT:-results/paper}"
-PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare residual norm norm_compare window window_compare multiclass typing confirm}"
+PHASES="${PHASES:-session within exclusions cross pooled eog handsfeet smr compare residual norm norm_compare window window_compare multiclass typing null confirm equivalence collect}"
 SEEDS="${SEEDS:-0 1 2 3 4}"
 EPOCHS="${EPOCHS:-50}"
 PATIENCE="${PATIENCE-10}"
@@ -85,6 +94,7 @@ PIPES_NORM="${PIPES_NORM:-csp_lda_k2 ts_lr eegnet}"
 NORM_DL="${NORM_DL-}"
 PIPES_EXCL="${PIPES_EXCL:-csp_lda_k2 ts_lr}"
 NORM_VARIANTS="${NORM_VARIANTS:-none ea zscore_calib ea_calib}"
+PIPES_NULL="${PIPES_NULL:-csp_lda_k2 eegnet}"   # null control (permuted training labels)
 REG=""
 [ -n "$PATIENCE" ] && REG="$REG --patience $PATIENCE"
 [ -n "$WEIGHT_DECAY" ] && REG="$REG --weight-decay $WEIGHT_DECAY"
@@ -250,6 +260,16 @@ for phase in $PHASES; do
         run "compare_within_bnci_$p" python scripts/compare_unified.py \
           --runs "hp=$ROOT/within_bipolar3_highpass_bnci" "reg=$ROOT/within_bipolar3_regression_eog_bnci" \
           --pipelines "$p" --reference "hp:$p" --out "$ROOT/compare_within_bnci_$p"
+      done
+      # post hoc: transfer from PhysioNet and the session protocol against LOSO, same 2a/2b subjects
+      # (LOSO and transfer test all trials of a subject, the session protocol only the later session)
+      for p in $PIPES; do
+        for t in 2a 2b; do
+          run "compare_transfer_${t}_$p" python scripts/compare_unified.py \
+            --runs "loso=$ROOT/within_bipolar3_highpass_bnci" "transfer=$ROOT/cross_physionet_to_bci_iv_$t" \
+                   "session=$ROOT/session_bipolar3_no_eog" --pipelines "$p" \
+            --reference "loso:$p" --out "$ROOT/compare_transfer_${t}_$p"
+        done
       done ;;
     norm)
       # normalization / alignment ablation on the cross-subject protocols (+ session); the z-score
@@ -324,8 +344,30 @@ for phase in $PHASES; do
           --eeg-run "$ROOT/session_bipolar3_$v" --eog-run "$ROOT/eog_control" \
           --out "$ROOT/eog_residual_$v"
       done ;;
+    null)
+      # null control: the same evaluation with permuted training labels must give chance accuracy;
+      # above chance = test information leaks into training, selection or preprocessing (descriptive)
+      # shellcheck disable=SC2086
+      unified null_session bipolar3_regression_eog --mode session --datasets $BNCI --pipelines $PIPES_NULL \
+        --shuffle-train-labels
+      # shellcheck disable=SC2086
+      unified null_within_physionet bipolar3_highpass --mode within --datasets physionet \
+        --pipelines $PIPES_NULL --n-outer 5 --shuffle-train-labels
+      # shellcheck disable=SC2086
+      unified null_within_bnci bipolar3_highpass --mode within --datasets $BNCI --pipelines $PIPES_NULL \
+        --n-outer 0 --min-val-subjects 2 --shuffle-train-labels
+      # shellcheck disable=SC2086
+      unified null_pooled_stratified bipolar3_highpass --mode pooled --stratify --datasets physionet $BNCI \
+        --pipelines $PIPES_NULL --min-val-subjects 5 --shuffle-train-labels
+      run null_control_report python scripts/null_control_report.py --root "$ROOT" --out "$ROOT/null_control" ;;
     confirm)
       run confirmatory python scripts/confirmatory_tests.py --root "$ROOT" --out "$ROOT/confirmatory" ;;
+    equivalence)
+      # post hoc: TOST, minimal detectable effects, pooled effect per decision (after all compares)
+      run equivalence python scripts/equivalence_tests.py --root "$ROOT" --out "$ROOT/equivalence" ;;
+    collect)
+      # everything under ROOT in one SQLite file plus ROOT/INDEX.md (the CSVs stay the source)
+      run collect_results python scripts/collect_results.py --root "$ROOT" ;;
     window_compare)
       for proto in within_physionet within_bnci session; do
         case $proto in
@@ -370,7 +412,15 @@ for phase in $PHASES; do
   esac
 done
 if [ -n "$QUEUE" ]; then
-  python scripts/run_queue.py --jobs "$JOBS" --root "$ROOT" --main "$QUEUE/main.tsv" --post "$QUEUE/post.tsv"
+  # longest steps first by the timings of an earlier run (default: the smoke run), failed training
+  # steps retried alone (RETRIES), hung steps killed after STEP_TIMEOUT minutes (empty = no limit)
+  TIMINGS="${TIMINGS-results/paper_smoke/status.tsv}"
+  QOPTS=(--prep-jobs "${PREP_JOBS:-4}" --retries "${RETRIES:-1}")
+  [ -n "$TIMINGS" ] && [ -f "$TIMINGS" ] && [ "$TIMINGS" != "$ROOT/status.tsv" ] && QOPTS+=(--timings "$TIMINGS")
+  [ -n "$STEP_TIMEOUT" ] && QOPTS+=(--timeout "$STEP_TIMEOUT")
+  [ -n "$THREADS" ] && QOPTS+=(--threads "$THREADS")
+  python scripts/run_queue.py --jobs "$JOBS" --root "$ROOT" --main "$QUEUE/main.tsv" --post "$QUEUE/post.tsv" \
+    "${QOPTS[@]}"
 fi
 echo "##### ALL DONE $(date '+%F %T')"
 if [ -z "$DRY_RUN" ] && [ -f "$ROOT/status.tsv" ]; then
@@ -380,7 +430,9 @@ import pandas as pd
 s = pd.read_csv(sys.argv[1], sep="\t", names=["step", "start", "end", "rc"])
 s["minutes"] = (pd.to_datetime(s.end) - pd.to_datetime(s.start)).dt.total_seconds() / 60
 print(s[["step", "minutes", "rc"]].round(1).to_string(index=False))
-print(f"total {s.minutes.sum():.0f} min, failed steps: {list(s.step[s.rc != 0]) or 'none'}")
+s["base"] = s.step.str.split("@").str[0]   # "<step>@retryN" is a later attempt of <step>
+last = s.groupby("base", sort=False).tail(1)   # resumed runs append: the last attempt counts
+print(f"total {s.minutes.sum():.0f} min (sum over steps), failed steps: {list(last.base[last.rc != 0]) or 'none'}")
 if len(sys.argv) > 2 and sys.argv[2] == "smoke":
     print("smoke = 7 subjects, 1 seed, 1 epoch; the full run has all subjects (PhysioNet ~106),"
           " 5 seeds and 50 epochs: deep models scale roughly with subjects x seeds x epochs")
