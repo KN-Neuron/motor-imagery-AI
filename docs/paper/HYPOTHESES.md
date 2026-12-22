@@ -242,3 +242,16 @@ Wnioski:
   (CI −4,9…10,7, 9 osób): nierozstrzygnięte.
 - Wskaźnik udziału kanałów czołowych ustalony przed analizą okazał się mało czuły (sygnał jest na
   krawędziach bocznych, a nie z przodu na linii środkowej); nie jest interpretowany.
+
+### Przegląd kandydatów na dodatkowe zbiory (TODO 5.1)
+
+Sprawdzone po opisach w MOABB i w artykułach źródłowych, bez pobierania danych (poza Dreyer2023):
+
+| zbiór | osoby | decyzja | powód |
+|---|---|---|---|
+| Dreyer2023 | 87 (80 po wykluczeniach autorów) | użyty | prawdziwe EOG (3 kanały), centralna strzałka, sesja kalibracyjna i online, CC BY 4.0 |
+| Lee2019 (OpenBMI) | 54 | odrzucony | brak kanałów EOG |
+| Cho2017 | 52 | odrzucony | brak EOG, jedna sesja |
+| Shin2017A | 29 | odrzucony | dane w MOABB po usunięciu EOG przez ICA |
+| Liu2024 | – | odrzucony | pacjenci po udarze, dane już przetworzone |
+| Stieger2021 | 62, do 11 sesji | **niesprawdzony do końca** | kursor do jednego z czterech celów na brzegach ekranu (boczny bodziec jak w PhysioNet), 1000 Hz, dziesiątki GB; obecność kanałów EOG niepotwierdzona |
