@@ -73,8 +73,10 @@ def _validate(name: str, cfg: DatasetConfig) -> None:
         raise ValueError(f"norm_fit must be 'all' or 'first_n', got {cfg.norm_fit!r}")
     if cfg.norm_fit == "first_n" and cfg.norm_calib_trials < 2:
         raise ValueError(f"norm_calib_trials must be >= 2, got {cfg.norm_calib_trials}")
-    if not cfg.tmax > cfg.tmin >= 0:
-        raise ValueError(f"need 0 <= tmin < tmax, got ({cfg.tmin}, {cfg.tmax})")
+    # tmin < 0 (before the cue) only for time-resolved analyses; up to 2 s, inside every
+    # dataset's inter-trial interval
+    if not cfg.tmax > cfg.tmin >= -2.0:
+        raise ValueError(f"need -2 <= tmin < tmax, got ({cfg.tmin}, {cfg.tmax})")
     unknown = set(cfg.classes) - set(ALL_CLASSES)
     if unknown or len(cfg.classes) < 2 or len(set(cfg.classes)) != len(cfg.classes):
         raise ValueError(f"classes must be >= 2 distinct names from {ALL_CLASSES}, got {cfg.classes}")
