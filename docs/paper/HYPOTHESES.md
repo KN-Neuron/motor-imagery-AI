@@ -288,3 +288,26 @@ Opisowo, bez testu w rodzinie:
 
 Przewidywania: S1 tak, jeśli boczny cel wywołuje sakkadę w stronę celu (jak w PhysioNet); S2 słabsze
 niż S1 z powodu referencji. Brak S1 przy 62 osobach osłabiłby interpretację H4.
+
+### Stieger2021: wyniki (2026-12-22)
+
+62 osoby, sesja 1, okno −2…0 s (cel widoczny, bez kursora), N-LNSO między osobami.
+`scripts/run_stieger_control.py`, wyniki `results/stieger2021/`.
+
+| model | lewo/prawo | góra/dół |
+|---|---|---|
+| poziomy wskaźnik oka F7 − F8 (`heog_lda`) | 60,1% (CI 58,6–61,6) | 49,1% (47,9–50,3) |
+| pionowy wskaźnik Fp1, Fpz, Fp2 (`veog_lda`) | 55,1% (53,8–56,4) | 51,8% (50,6–52,9) |
+| 22 kanały ruchowe, 7–30 Hz (`ts_lr`) | 51,3% (50,4–52,1) | 49,1% (48,2–49,9) |
+
+- **S1 potwierdzone:** F7 − F8 dekoduje lewo/prawo o 11,0 pp lepiej niż góra/dół (CI 9,2–12,8),
+  korelacja rangowa 0,97, p_holm < 10⁻¹⁰. To powtórzenie H4 na 62 osobach z innego laboratorium.
+- **S2 niepotwierdzone (odwrotnie):** wskaźnik pionowy dekoduje lewo/prawo lepiej niż góra/dół.
+  Kanały Fp przy nieznanej referencji niosą też poziomy ruch oczu; pionowego ruchu nie da się tu
+  odróżnić bez EOG.
+- **S3:** model ruchowy między osobami jest w oknie wskazówki na poziomie losowym, więc 60% wskaźnika
+  oka nie pochodzi z wyobrażenia ruchu odbitego w kanałach czołowych.
+- **S4:** w pierwszych 0,25 s po pojawieniu się celu 50,5%, potem stopniowy wzrost do 59–60%
+  w ostatniej sekundzie przed ruszeniem kursora; w bloku góra/dół cały czas 49–50%. Uśrednione
+  w osobach i próbach: wzrost odpowiada sakkadzie do bocznego celu w zmiennym czasie po jego
+  pojawieniu się.
