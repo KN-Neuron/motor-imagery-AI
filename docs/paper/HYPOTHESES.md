@@ -336,3 +336,18 @@ Przebieg w czasie (filtr przyczynowy, ts_lr):
   (także oczekiwanie wzrokowe: osoba może spojrzeć na stronę następnego celu przed jego pokazaniem).
   To dodatkowe źródło informacji niezwiązanej z wyobrażeniem ruchu w PhysioNet; wymaga opisu
   w Methods i Discussion.
+
+Pasma (okno 0,5–4 s, TS+LR; usuwanie oka: regresja w 2a/2b, ICA w Dreyer2023):
+
+| zbiór | delta | theta | mu | beta | gamma |
+|---|---|---|---|---|---|
+| PhysioNet | 51,3 | 53,6 | 61,7 | 63,0 | 55,6 |
+| 2a bez / z usuwaniem | 56,2 / 55,0 | 60,0 / 59,5 | 70,1 / 69,4 | 68,8 / 69,3 | 55,8 / 54,2 |
+| 2b bez / z usuwaniem | 57,6 / 52,5 | 55,9 / 56,0 | 77,3 / 77,4 | 77,1 / 77,6 | 62,9 / 62,2 |
+| Dreyer2023 bez / z ICA | 53,9 / 51,5 | 53,7 / 52,2 | 62,1 / 61,4 | 59,8 / 59,5 | 52,5 / 51,3 |
+
+- Mu i beta niosą większość informacji i nie zależą od usuwania oka (różnice < 1 pp).
+- Delta traci na usuwaniu oka: Dreyer2023 −2,4 pp (CI 1,3–3,6, p_holm = 0,011), 2b −5,0 pp
+  (nieistotne przy 9 osobach). Tam leży sygnał oka.
+- Gamma 51–56%, poza 2b (63%); usuwanie oka jej nie zmienia, więc to nie potencjał sakkadowy
+  (mięśnie albo wysoka beta; bez EMG nierozstrzygnięte).

@@ -142,11 +142,12 @@ Kolejność według zysku dla głównej tezy (zakłócenie oczne i uczciwa ewalu
       Zrobione: Dreyer2023 (80 osób, prawdziwe EOG, plan D1-D4 w HYPOTHESES.md przed danymi). Lee2019 bez EOG,
       Cho2017, Shin2017A, Liu2024 odrzucone; Stieger2021 bez EOG, kandydat do
       powtórzenia H4 (HYPOTHESES.md, przegląd kandydatów).
-- [ ] **5.2 Dekodowanie rozdzielone w czasie i w pasmach**: trafność w przesuwanym oknie po wskazówce dla każdego
+- [x] **5.2 Dekodowanie rozdzielone w czasie i w pasmach**: trafność w przesuwanym oknie po wskazówce dla każdego
       zbioru i wariantu EOG (szczyt w 0-0,5 s w PhysioNet, a nie w 2a/2b, wzmacnia H3); trafność w pasmach
       (delta, theta, mu, beta, gamma), z regresją i bez; gamma jako kontrola mięśni.
       Częściowo: przebieg w czasie EOG-only z filtrem przyczynowym (2a, 2b, Dreyer2023, notebook 3.11).
-      Brak: przebieg w czasie EEG i trafność w pasmach.
+      Zrobione też dla EEG: `scripts/eeg_time_band.py` (przebieg 7–30 Hz z filtrem przyczynowym, pięć pasm
+      bez i z usuwaniem oka), notebook 3.11e. Wynik uboczny: naprzemienne klasy w PhysioNet (75%).
 - [x] **5.3 Interpretowalność**: wzorce przestrzenne klasyfikatorów liniowych (wzorce, nie wagi; Haufe i in. 2014,
       DOI do weryfikacji w Crossref) i mapy istotności EEGNet; czołowe vs ruchowe w konfiguracji „84%” i po regresji.
       Zrobione: wzorce modeli liniowych (`scripts/spatial_patterns.py`, METHODS 5.7, notebook 3.11c),
