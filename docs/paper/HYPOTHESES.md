@@ -254,4 +254,4 @@ Sprawdzone po opisach w MOABB i w artykułach źródłowych, bez pobierania dany
 | Cho2017 | 52 | odrzucony | brak EOG, jedna sesja |
 | Shin2017A | 29 | odrzucony | dane w MOABB po usunięciu EOG przez ICA |
 | Liu2024 | – | odrzucony | pacjenci po udarze, dane już przetworzone |
-| Stieger2021 | 62, do 11 sesji | **niesprawdzony do końca** | kursor do jednego z czterech celów na brzegach ekranu (boczny bodziec jak w PhysioNet), 1000 Hz, dziesiątki GB; obecność kanałów EOG niepotwierdzona |
+| Stieger2021 | 62, 7–11 sesji | bez EOG; kandydat tylko do H4 | sprawdzony plik S39 sesja 3 (md5 zgodne z figshare): 62 kanały EEG (z Fp1, Fp2, F7, F8, FT7, FT8, CB1, CB2), żadnego EOG. Kursor sterowany online do celów na brzegach ekranu; w każdej sesji bloki lewo/prawo, góra/dół i 2D, 450 prób, zapisana pozycja kursora. 377 GB, 1000 Hz, CC BY-NC 4.0 |

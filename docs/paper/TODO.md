@@ -140,7 +140,8 @@ Kolejność według zysku dla głównej tezy (zakłócenie oczne i uczciwa ewalu
       kandydaci Cho2017, Lee2019 (OpenBMI), Stieger2021. Do sprawdzenia w opisach zbiorów: kanały EOG,
       położenie bodźca, sesje, licencja. Zysk: moc (dziesiątki osób zamiast 9) i ogólność wniosku o oku.
       Zrobione: Dreyer2023 (80 osób, prawdziwe EOG, plan D1-D4 w HYPOTHESES.md przed danymi). Lee2019 bez EOG,
-      Cho2017, Shin2017A, Liu2024 odrzucone; Stieger2021 niesprawdzony do końca (HYPOTHESES.md, przegląd kandydatów).
+      Cho2017, Shin2017A, Liu2024 odrzucone; Stieger2021 bez EOG, kandydat do
+      powtórzenia H4 (HYPOTHESES.md, przegląd kandydatów).
 - [ ] **5.2 Dekodowanie rozdzielone w czasie i w pasmach**: trafność w przesuwanym oknie po wskazówce dla każdego
       zbioru i wariantu EOG (szczyt w 0-0,5 s w PhysioNet, a nie w 2a/2b, wzmacnia H3); trafność w pasmach
       (delta, theta, mu, beta, gamma), z regresją i bez; gamma jako kontrola mięśni.
