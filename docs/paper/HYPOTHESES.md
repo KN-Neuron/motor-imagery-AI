@@ -255,3 +255,36 @@ Sprawdzone po opisach w MOABB i w artykułach źródłowych, bez pobierania dany
 | Shin2017A | 29 | odrzucony | dane w MOABB po usunięciu EOG przez ICA |
 | Liu2024 | – | odrzucony | pacjenci po udarze, dane już przetworzone |
 | Stieger2021 | 62, 7–11 sesji | bez EOG; kandydat tylko do H4 | sprawdzony plik S39 sesja 3 (md5 zgodne z figshare): 62 kanały EEG (z Fp1, Fp2, F7, F8, FT7, FT8, CB1, CB2), żadnego EOG. Kursor sterowany online do celów na brzegach ekranu; w każdej sesji bloki lewo/prawo, góra/dół i 2D, 450 prób, zapisana pozycja kursora. 377 GB, 1000 Hz, CC BY-NC 4.0 |
+
+## Stieger2021: plan zapisany przed analizą danych (2026-12-22)
+
+Zbiór: Stieger, Engel i He 2021, Sci Data 8:98, doi:10.1038/s41597-021-00883-1 (figshare 13123148,
+CC BY-NC 4.0). 62 osoby, 62 kanały EEG, brak EOG. Używamy **tylko sesji 1** każdej osoby. Przed
+zapisaniem planu obejrzano strukturę jednego pliku (S39, sesja 3: nazwy kanałów, pola prób), bez
+żadnych analiz.
+
+Projekt próby: cel pojawia się na brzegu ekranu w chwili −2 s, kursor rusza w chwili 0 i jest
+sterowany online przez moc alfa nad C3/C4. Bloki: lewo/prawo (LR: wyobrażenie lewej / prawej ręki,
+cel z lewej / prawej) i góra/dół (UD: obie ręce / spoczynek, cel u góry / u dołu); bloki 2D pomijamy.
+Analizujemy **okno −2…0 s**: cel jest widoczny, kursora jeszcze nie ma. Po chwili 0 oczy śledzą kursor
+sterowany przez EEG, więc informacja oczna byłaby skutkiem dekodowania, a nie jego źródłem.
+
+Przetwarzanie: próby z `artifact == 0`, okno −2…0 s, kanały oznaczone jako zaszumione
+(`chaninfo.noisechan`) interpolowane, resampling do 160 Hz, z-score per osoba i kanał. W plikach próby
+są zapisane osobno (sklejone bez przerw międzypróbowych), więc **pasmo 0,5–4 Hz z H4 nie jest możliwe**
+bez filtrowania przez sklejenia. Zamiast niego od każdej próby odejmujemy średnią z pierwszych 0,1 s
+(przed możliwą sakkadą), a średnie w 8 przedziałach czasu działają jak filtr dolnoprzepustowy.
+Ewaluacja jak w H4: między osobami, N-LNSO 5 foldów, trafność per osoba.
+
+Testy (jednostronne Wilcoxony per osoba, Holm na S1–S2):
+- **S1 (powtórzenie H4).** Poziomy wskaźnik oka F7 − F8 (`heog_lda`) dekoduje LR lepiej niż UD.
+- **S2.** Pionowy wskaźnik oka, średnia Fp1, Fpz, Fp2 w 8 przedziałach + LDA, dekoduje UD lepiej niż LR.
+  Zastrzeżenie: zależy od referencji, której opis zbioru nie podaje.
+
+Opisowo, bez testu w rodzinie:
+- **S3.** Model na 22 kanałach ruchowych (`ts_lr`, `COMMON22`, 7–30 Hz w obrębie okna) w obu blokach.
+- **S4.** Przebieg w czasie wskaźnika poziomego w oknach 0,25 s od −2 s: przed sakkadą
+  (−2…−1,75 s) oczekiwany poziom losowy.
+
+Przewidywania: S1 tak, jeśli boczny cel wywołuje sakkadę w stronę celu (jak w PhysioNet); S2 słabsze
+niż S1 z powodu referencji. Brak S1 przy 62 osobach osłabiłby interpretację H4.
