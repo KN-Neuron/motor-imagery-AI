@@ -56,3 +56,6 @@ models/*.pt
 # Poetry
 .python-version
 .venv/
+
+# experiment outputs (GBs, incl. sqlite > 100 MB): archived as zip, never committed
+results/

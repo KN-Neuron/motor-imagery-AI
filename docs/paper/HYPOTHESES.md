@@ -351,3 +351,81 @@ Pasma (okno 0,5–4 s, TS+LR; usuwanie oka: regresja w 2a/2b, ICA w Dreyer2023):
   (nieistotne przy 9 osobach). Tam leży sygnał oka.
 - Gamma 51–56%, poza 2b (63%); usuwanie oka jej nie zmienia, więc to nie potencjał sakkadowy
   (mięśnie albo wysoka beta; bez EMG nierozstrzygnięte).
+
+### Naprzemienność klas w PhysioNet: plan kontroli (post hoc, zapisany przed analizą, 2026-12-22)
+
+Problem: w runach PhysioNet klasa kolejnej próby jest przeciwna niż poprzedniej w ~75% par. Model,
+który rozpoznaje klasę **poprzedniej** próby (ślad w EEG, wzrok pozostawiony po stronie poprzedniego
+celu) i odwraca ją, dostaje część trafności bez informacji o bieżącej próbie. Pytanie: czy to
+zawyża wyniki PhysioNet, w tym konfigurację „84%”. `scripts/class_alternation.py`, wyniki
+`results/class_alternation/`.
+
+Para kolejnych prób = dwie próby tego samego runu z kolejnymi numerami (w 2a pary przerwane próbą
+stopy lub języka i próby odrzucone nie liczą się). Próba „naprzemienna” ma klasę inną niż poprzednia,
+„powtórzona” taką samą.
+
+- **A0 (opis):** P(ta sama klasa co poprzednia) na osobę i zbiór; trafność strategii „odwróć
+  poprzednią klasę” = 1 − P.
+- **A1:** EEG w oknie −0,5…0 s (filtr przyczynowy, bipolar3, csp_lda_k2 i ts_lr, protokoły z 5.2)
+  rozpoznaje klasę poprzedniej próby powyżej 50%. Jednostronny test powyżej poziomu losowego, Holm
+  w rodzinie (zbiór × model). Opisowo: przebieg w czasie (−0,5…4 s) klasy bieżącej i poprzedniej
+  na tych samych próbach.
+- **A2:** w wynikach PhysioNet trafność na próbach naprzemiennych > na powtórzonych (jednostronny
+  sparowany Wilcoxon po osobach, Holm w rodzinie). Wyniki: główny bipolar3 (N-LNSO,
+  `results/paper/within_bipolar3_highpass_physionet`, 5 modeli, 5 ziaren) oraz konfiguracja „84%”
+  (64 kanały, 0,5–45 Hz, 0–4 s, N-LNSO; binned-mean LDA, csp_lda_k2, ts_lr). Model bez wpływu
+  poprzedniej próby ma obie trafności równe.
+- Miara skutku: trafność zrównoważona względem przejść = średnia trafności na próbach naprzemiennych
+  i powtórzonych (próby obu typów ważą po połowie, jak przy losowej kolejności klas). Zawyżenie =
+  trafność surowa − zrównoważona, na tych samych próbach.
+
+### Naprzemienność klas: wyniki (2026-12-22)
+
+A0, P(ta sama klasa co poprzednia próba), pary kolejnych prób w runie:
+
+| zbiór | osoby | pary | P(ta sama) | strategia „odwróć poprzednią” |
+|---|---|---|---|---|
+| PhysioNet | 105 | 4407 | 0,245 (0,12–0,38) | 75,5% |
+| 2a | 9 | 1176 | 0,432 | 56,8% |
+| 2b | 9 | 6475 | 0,496 | 50,4% |
+| Dreyer2023 | 80 | 18634 | 0,427 | 57,3% |
+
+A1, klasa poprzedniej próby z EEG przed wskazówką (−0,5…0 s, filtr przyczynowy, bipolar3):
+
+| zbiór | csp_lda_k2 | ts_lr | p_holm (ts_lr) |
+|---|---|---|---|
+| PhysioNet | 53,6% | 54,4% | < 0,001 |
+| 2a | 58,6% | 58,2% | 0,035 |
+| 2b | 51,9% | 52,5% | 0,059 |
+| Dreyer2023 | 51,4% | 51,3% | 0,059 |
+
+- **A1 potwierdzona w PhysioNet i 2a.** Ślad poprzedniej próby jest w EEG jeszcze przed kolejną
+  wskazówką (w 2a prawdopodobnie odbicie beta po wyobrażeniu; przerwa między próbami jest krótka).
+- Trafność klasy bieżącej przed wskazówką w PhysioNet (52,4%) wynika w całości z tego śladu
+  i naprzemienności: 0,755 · 54,4% + 0,245 · 45,6% = 52,3%. W 2a (9 osób, słabsza
+  naprzemienność) klasa bieżąca przed wskazówką ma 46%; kierunek się zgadza, wielkość nie jest
+  rozstrzygnięta. Wyjaśnia to wynik PhysioNet przed wskazówką z 5.2.
+- Po wskazówce klasa poprzednia „dekoduje się” na 55–56% w PhysioNet tylko dlatego, że jest
+  odwrotnością bieżącej w 75% (0,755 · 62,6% + 0,245 · 37,4% = 56,4%).
+
+A2, trafność na próbach naprzemiennych vs powtórzonych (PhysioNet, N-LNSO, 105 osób):
+
+| konfiguracja | model | surowa | naprzemienne | powtórzone | zrównoważona | zawyżenie (CI) |
+|---|---|---|---|---|---|---|
+| bipolar3 7–30 Hz 0,5–4 s | csp_lda_k2 | 63,1 | 63,2 | 63,1 | 63,2 | −0,04 (−0,9…0,8) pp |
+| | ts_lr | 63,4 | 63,5 | 63,7 | 63,6 | −0,2 (−1,0…0,6) pp |
+| | fbcsp_mu_beta | 59,2 | 59,9 | 57,1 | 58,5 | +0,7 (−0,2…1,5) pp |
+| | eegnet | 65,2 | 65,7 | 63,4 | 64,5 | +0,6 (−0,1…1,3) pp |
+| | shallow | 64,0 | 64,6 | 62,4 | 63,5 | +0,5 (−0,1…1,2) pp |
+| „84%”: 64 kan., 0,5–45 Hz, 0–4 s | binned-mean LDA | 76,1 | 73,7 | 83,6 | 78,6 | −2,5 (−3,3…−1,7) pp |
+| | csp_lda_k2 | 50,7 | 50,3 | 51,6 | 51,0 | −0,3 pp |
+| | ts_lr | 62,6 | 62,2 | 63,2 | 62,7 | −0,1 pp |
+
+- **A2 nie potwierdzona** (wszystkie p_holm ≥ 0,46). Naprzemienność **nie zawyża** wyników MI
+  w PhysioNet: zawyżenie poniżej 1 pp, wszystkie przedziały obejmują 0. Wyniki główne stoją.
+- **Model oka w konfiguracji „84%” działa odwrotnie:** na próbach powtórzonych 83,6%, na
+  naprzemiennych 73,7% (różnica 10,0 pp, CI 6,8–13,1, dwustronny Wilcoxon p = 9·10⁻⁸, 76 z 105 osób).
+  Gdy cel zmienia stronę, początek okna (od 0 s) nadal niesie położenie oka z poprzedniej próby
+  i myli model; gdy strona się powtarza, ten sam ślad mu pomaga. To kolejny, niezależny dowód, że
+  ten model czyta położenie wzroku (wolny sygnał, który przenosi się między próbami), a nie
+  wyobrażenie ruchu. Przy kolejności losowej (zrównoważona) miałby 78,6% zamiast 76,1%.
