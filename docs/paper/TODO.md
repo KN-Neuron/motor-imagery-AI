@@ -146,8 +146,10 @@ Kolejność według zysku dla głównej tezy (zakłócenie oczne i uczciwa ewalu
       (delta, theta, mu, beta, gamma), z regresją i bez; gamma jako kontrola mięśni.
       Częściowo: przebieg w czasie EOG-only z filtrem przyczynowym (2a, 2b, Dreyer2023, notebook 3.11).
       Brak: przebieg w czasie EEG i trafność w pasmach.
-- [ ] **5.3 Interpretowalność**: wzorce przestrzenne klasyfikatorów liniowych (wzorce, nie wagi; Haufe i in. 2014,
+- [x] **5.3 Interpretowalność**: wzorce przestrzenne klasyfikatorów liniowych (wzorce, nie wagi; Haufe i in. 2014,
       DOI do weryfikacji w Crossref) i mapy istotności EEGNet; czołowe vs ruchowe w konfiguracji „84%” i po regresji.
+      Zrobione: wzorce modeli liniowych (`scripts/spatial_patterns.py`, METHODS 5.7, notebook 3.11c),
+      Haufe 2014 sprawdzony w Crossref. Mapy istotności EEGNet nie.
 - [x] **5.4 Inne metody usuwania oka**: ICA z automatycznym oznaczaniem składowych ocznych (np. ICLabel),
       ASR, regresja; czy wniosek nie zależy od metody.
       Zrobione: `ica_eog` (FastICA, składowe po korelacji z EOG; ICLabel niedostępny), 2a i Dreyer2023, równoważne

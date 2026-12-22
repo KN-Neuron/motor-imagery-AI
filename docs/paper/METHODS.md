@@ -171,6 +171,19 @@ online runs 3-6. EOG-only classifier (5.1) on bipolar derivations VEOG = above -
 0.25-1 s with the causal filter. EOG regression fails the quality check here (Section 2), so the
 EEG-with-regression comparison is not interpreted; the conditional test 5.5 replaces it.
 
+**5.7 Spatial patterns (exploratory, `scripts/spatial_patterns.py`).** Two linear decoders on every
+EEG channel of the dataset (montage `all`: PhysioNet 64, 2a 22, Dreyer2023 27): shrinkage LDA on
+the mean of each channel in 8 time bins (slow potentials, eye movements) and CSP (pyriemann, on
+Ledoit-Wolf trial covariances) with log-variance and shrinkage LDA (rhythm power; Blankertz et al.
+2008, doi:10.1109/MSP.2008.4408441). Activation patterns A = Cov(features) w, not the weights (Haufe
+et al. 2014, NeuroImage 87:96-110, doi:10.1016/j.neuroimage.2013.10.067); for CSP the patterns of
+the two most discriminative filters. Channel weight = mean |A| (over time bins / the two filters),
+scaled to sum to 1. Fitted per subject and on all subjects at once (the cross-subject setting);
+accuracy of the latter per subject by 5-fold subject-grouped CV, compared between conditions
+(band 0.5-45 vs 7-30 Hz, window, no removal vs EOG regression in 2a / ICA in Dreyer2023) by paired
+Wilcoxon. A frontal-share index fixed before the analysis (most anterior channels vs C3-C4) proved
+insensitive to the lateral distribution of the eye signal and is not interpreted.
+
 ## 6. Statistics
 
 Pre-specified before the runs (`docs/paper/HYPOTHESES.md`, `scripts/confirmatory_tests.py`): four

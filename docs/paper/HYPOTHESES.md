@@ -215,3 +215,30 @@ Wnioski:
 - Oko niesie informację o klasie (D1, H1 z filtrem przyczynowym), ale dekodery EEG w 7–30 Hz na
   kanałach ruchowych z niej praktycznie nie korzystają. Zgadza się to z testem warunkowym: EOG
   dodaje informację ponad EEG u 41–44 z 80 osób.
+
+### Wzorce przestrzenne dekoderów (post hoc, 2026-12-21)
+
+`scripts/spatial_patterns.py`, wyniki `results/spatial_patterns`, METHODS 5.7, notebook 3.11c.
+Wzorce aktywacji (Haufe i in. 2014) dwóch modeli liniowych na wszystkich kanałach: średnie
+amplitudy w 8 przedziałach czasu + LDA oraz CSP + LDA. Modele uczone na wszystkich osobach naraz,
+trafność z 5-krotnej walidacji po osobach.
+
+| zbiór, warunek | średnie ampl.: trafność, największe wagi | CSP: trafność, największe wagi |
+|---|---|---|
+| PhysioNet 0,5–45 Hz, 0–4 s („84%”) | 76%; T9, FT7, F7, T7 | 56%; F7, FT7, AF7 |
+| PhysioNet 7–30 Hz, 0,5–4 s | 53% | 62%; CP4, CP6, C4, C3 |
+| Dreyer2023 0,5–45 Hz, 0,5–4 s | 70%; FC5, FC6, C5, C6 | 52% |
+| Dreyer2023 0,5–45 Hz, ICA | 60% | 53% |
+| Dreyer2023 7–30 Hz | 53% | 64%; C4, C3, CP4, CP3 |
+
+Wnioski:
+- W konfiguracji „84%” prosty model liniowy patrzy na skrajne kanały czołowo-boczne, czyli tam,
+  gdzie dochodzi poziomy ruch oczu. W 7–30 Hz CSP patrzy na korę ruchową.
+- W Dreyer2023 ICA obniża trafność modelu na średnich amplitudach z 69,8% do 59,6%: różnica
+  10,2 pp (CI 8,1–12,4), p = 5·10⁻¹³, 80 osób. To pierwszy bezpośredni dowód w tym projekcie, że
+  szerokopasmowy dekoder międzyosobowy korzysta z oka. Wcześniejsze dowody były pośrednie (EOG-only,
+  okno, hands/feet).
+- W 2a model na średnich amplitudach osiąga 65% (0,5–45 Hz), a regresja EOG zmienia to o 2,9 pp
+  (CI −4,9…10,7, 9 osób): nierozstrzygnięte.
+- Wskaźnik udziału kanałów czołowych ustalony przed analizą okazał się mało czuły (sygnał jest na
+  krawędziach bocznych, a nie z przodu na linii środkowej); nie jest interpretowany.
