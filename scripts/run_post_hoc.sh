@@ -44,5 +44,5 @@ step class_alternation results/class_alternation/tests.csv \
   $PY scripts/class_alternation.py --data-dir "$DATA_DIR" --out results/class_alternation
 step split_sensitivity results/split_sensitivity/tests.csv \
   $PY scripts/split_sensitivity.py --data-dir "$DATA_DIR" --out results/split_sensitivity
-step notebook "" bash -c "cd notebooks && ../$PY -m jupyter nbconvert --to notebook --execute \
-  --inplace --ExecutePreprocessor.timeout=1800 motor_imagery.ipynb"
+step notebook "" bash -c "cd notebooks && for nb in motor_imagery final_report; do ../$PY -m jupyter nbconvert --to notebook --execute \
+  --inplace --ExecutePreprocessor.timeout=1800 \$nb.ipynb || exit 1; done"

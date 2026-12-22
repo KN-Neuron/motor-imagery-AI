@@ -29,7 +29,7 @@ Four confirmatory hypotheses with six tests (Holm over the family) were fixed in
 | **Results do not depend on the random fold assignment.** | PhysioNet with 10 different subject-to-fold draws: group means move by 0.65-1.42 pp, less than half of the CI over subjects; H4 is significant and H3 null under every draw. |
 | **PhysioNet trial order is not random.** | The class alternates in 75.5% of consecutive trials (2a 57%, Dreyer2023 57%), and EEG before the cue decodes the previous trial (54.4%, p_holm < 0.001). This does not inflate the motor imagery results (alternation vs repeat trials differ by less than 1 pp in all five models); the "84%" models are instead hurt by it: EEGNet in that setting (83.0%, the original number reproduced) scores 88.6% on repeat vs 81.1% on alternation trials (p = 8·10^-7), the linear amplitude model 83.6% vs 73.7%, because the gaze left on the previous target's side carries into the next trial. |
 
-Where everything is: results per analysis in `results/<analysis>/` (not in git, archived separately), the executed notebook [`notebooks/motor_imagery.ipynb`](notebooks/motor_imagery.ipynb) (part 3: every analysis with figures, in Polish), methods in [`docs/paper/METHODS.md`](docs/paper/METHODS.md), plans and results in [`docs/paper/HYPOTHESES.md`](docs/paper/HYPOTHESES.md), open items in [`docs/paper/TODO.md`](docs/paper/TODO.md). Reproduce: `make paper` (main matrix, tag `paper-frozen-v2`), then `make post-hoc` (every later analysis and the notebook, tag `paper-frozen-v3`); see "Reproduce" below.
+Start with [`notebooks/final_report.ipynb`](notebooks/final_report.ipynb): the whole study as one story with the key figures (in Polish). Where everything is: results per analysis in `results/<analysis>/` (not in git, archived separately), the detailed notebook [`notebooks/motor_imagery.ipynb`](notebooks/motor_imagery.ipynb) (part 3: every analysis with figures, in Polish), methods in [`docs/paper/METHODS.md`](docs/paper/METHODS.md), plans and results in [`docs/paper/HYPOTHESES.md`](docs/paper/HYPOTHESES.md), open items in [`docs/paper/TODO.md`](docs/paper/TODO.md). Reproduce: `make paper` (main matrix, tag `paper-frozen-v2`), then `make post-hoc` (every later analysis and the notebook, tag `paper-frozen-v3`); see "Reproduce" below.
 
 ## Origin: the 84% on PhysioNet
 
@@ -228,7 +228,7 @@ configs/          one YAML per experiment
 tests/            299 tests, incl. end-to-end on synthetic EDF files
 docs/             lab notebook, research plan, protocol, related work; docs/paper/: hypotheses, methods, TODO
 train.py ...      the 4-way pipeline (see above and docs/legacy_pipeline.md)
-notebooks/        motor_imagery.ipynb: data, pipeline and results in one notebook; archive/ = old exploration
+notebooks/        final_report.ipynb: the study in one story; motor_imagery.ipynb: data, pipeline, every analysis; archive/ = old exploration
 ```
 
 ## Documentation

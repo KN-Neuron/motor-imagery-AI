@@ -1,6 +1,11 @@
 # Notebooki
 
-**`motor_imagery.ipynb`** to jedyny aktualny notebook projektu. Ma trzy części:
+**Zacznij od `final_report.ipynb`.** To raport końcowy: całe badanie od pytania (skąd 84%) przez dane, metodę
+i hipotezy do wyników i wniosków, z najważniejszymi wykresami. Czyta tylko gotowe wyniki z `results/`, nie
+potrzebuje surowych danych i wykonuje się w ok. minutę. Generator:
+`python scripts/notebooks/build_final_report.py notebooks/final_report.ipynb`.
+
+**`motor_imagery.ipynb`** to notebook szczegółowy (wszystkie analizy, także pomocnicze). Ma trzy części:
 
 1. **Dane:** EDA trzech zbiorów (surowy sygnał, widma, lateralizacja μ/β, sygnał oka).
 2. **Pipeline:** schemat przepływu, każdy krok na jednej próbie, normalizacja, protokoły, modele.
