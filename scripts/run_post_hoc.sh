@@ -14,7 +14,7 @@ PY=".venv/bin/python"
 : "${MNE_DATA:?set MNE_DATA}" "${DATA_DIR:?set DATA_DIR (PhysioNet EDF)}"
 export MNE_DATA DATA_DIR
 LOGS=results/post_hoc
-STEPS="${STEPS:-dreyer2023 h1_causal h3_causal ica_eog eog_regression_qc spatial_patterns eeg_time_band stieger2021 class_alternation notebook}"
+STEPS="${STEPS:-dreyer2023 h1_causal h3_causal ica_eog eog_regression_qc spatial_patterns eeg_time_band stieger2021 class_alternation split_sensitivity notebook}"
 mkdir -p "$LOGS"
 { git rev-parse HEAD; git status --porcelain; } > "$LOGS/commit.txt"
 $PY -m pip freeze --all > "$LOGS/pip_freeze.txt" 2>&1
@@ -42,5 +42,7 @@ step stieger2021 results/stieger2021/tests.csv \
   $PY scripts/run_stieger_control.py --out results/stieger2021
 step class_alternation results/class_alternation/tests.csv \
   $PY scripts/class_alternation.py --data-dir "$DATA_DIR" --out results/class_alternation
+step split_sensitivity results/split_sensitivity/tests.csv \
+  $PY scripts/split_sensitivity.py --data-dir "$DATA_DIR" --out results/split_sensitivity
 step notebook "" bash -c "cd notebooks && ../$PY -m jupyter nbconvert --to notebook --execute \
   --inplace --ExecutePreprocessor.timeout=1800 motor_imagery.ipynb"

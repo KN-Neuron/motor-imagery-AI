@@ -79,8 +79,10 @@ def _pick(X: np.ndarray, channels: list[str], names: list[str]) -> np.ndarray:
 
 
 def evaluate(data: UnifiedData, task: str, band: str, tmin: float, *, sfreq: float = 160.0,
-             n_outer: int = 5, seeds=(0,)) -> pd.DataFrame:
-    """Per-subject accuracy of the three pipelines for one task, band and window start."""
+             n_outer: int = 5, seeds=(0,), split_seed: int = 0,
+             pipelines: tuple[str, ...] | None = None) -> pd.DataFrame:
+    """Per-subject accuracy of the three pipelines (or ``pipelines``) for one task, band and
+    window start; ``split_seed`` draws the N-LNSO folds (scripts/split_sensitivity.py)."""
     ch = list(data.info["channels"])
     start = int(round(tmin * sfreq))
     X = data.X[:, :, start:]
@@ -90,8 +92,10 @@ def evaluate(data: UnifiedData, task: str, band: str, tmin: float, *, sfreq: flo
     codes, uniq = pd.factorize(data.meta.subject_uid)
     rows = []
     for name, (names, make) in sets.items():
+        if pipelines is not None and name not in pipelines:
+            continue
         per, _ = run_nlnso(_pick(X, ch, names), data.y, codes, make, name, n_outer=n_outer,
-                           seeds=tuple(seeds))
+                           seeds=tuple(seeds), split_seed=split_seed)
         per = per.assign(subject_uid=uniq[per.subject], task=task, band=band, tmin=tmin,
                          pipeline=name)
         rows.append(per)

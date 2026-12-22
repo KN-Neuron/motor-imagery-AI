@@ -17,7 +17,8 @@ of the previous target) and inverts it gains accuracy without information on the
 - split (A2): accuracy on alternation vs repeat trials of the PhysioNet results: the main bipolar3
   run of results/paper (5 models, 5 seeds; per-trial rows aligned with the epochs by subject and
   order, checked on the labels) and the "84%" setting (64 channels, 0.5-45 Hz, 0-4 s, N-LNSO; the
-  binned-mean LDA of run_hands_feet_control.py, csp_lda_k2, ts_lr). Transition-balanced accuracy =
+  binned-mean LDA of run_hands_feet_control.py, csp_lda_k2, ts_lr, and EEGNet with seeds 0-2 and
+  the training of the main runs: the model of the original ~84%). Transition-balanced accuracy =
   mean of the two; inflation = raw - balanced on the same trials.
 
 Writes sequence.csv, prev.csv, prev_summary.csv, split.csv, split_summary.csv, tests.csv.
@@ -54,6 +55,9 @@ WIDE = dict(montage="all", reference="native", eog="none", causal=False, sfreq=1
             band=(0.5, 45.0), tmin=0.0, tmax=4.0, normalization="zscore_subject_channel",
             reject_artifacts=False, keep_boundaries=True)
 WIDE_PIPES = {"binned_mean_lda": lambda s: BinnedMeanLDA(seed=s)}
+DEEP = ("eegnet", "shallow")
+# EEGNet is the model of the original ~84% (README, results/legacy_wideband)
+WIDE_PIPELINES = ("binned_mean_lda", "csp_lda_k2", "ts_lr", "eegnet")
 
 
 def previous(meta: pd.DataFrame, y: np.ndarray) -> np.ndarray:
@@ -138,13 +142,20 @@ def split_part(a) -> pd.DataFrame:
     log.info("split | main run aligned (%d pipeline x seed)", len(rows))
     wide = cached_load("physionet", dict(WIDE, data_dir=a.data_dir), Path(a.cache_dir))
     codes, uniq = pd.factorize(wide.meta.subject_uid)
-    reg = make_registry()
-    for p in ("binned_mean_lda",) + tuple(a.pipelines):
-        make = WIDE_PIPES.get(p) or reg[p]
-        _, tr = run_nlnso(wide.X, wide.y, codes, make, p, n_outer=5)
-        tr["subject_uid"] = uniq[tr.subject]
-        rows.append(split_trials(tr, wide, "subject_uid").assign(pipeline=p,
-                                                                 setting="64 ch 0.5-45 Hz 0-4 s"))
+    reg = make_registry(epochs=50, patience=10, weight_decay=1e-4)   # as the main runs
+    for p in a.wide_pipelines:
+        f = Path(a.out) / f"wide_trials_{p}.csv"   # per-trial predictions, reused on rerun
+        if f.exists():
+            tr = pd.read_csv(f)
+        else:
+            make = WIDE_PIPES.get(p) or reg[p]
+            seeds = a.deep_seeds if p in DEEP else (0,)
+            _, tr = run_nlnso(wide.X, wide.y, codes, make, p, n_outer=5, seeds=seeds)
+            tr["subject_uid"] = uniq[tr.subject]
+            tr.to_csv(f, index=False)
+        for _, g in tr.groupby("seed"):
+            rows.append(split_trials(g, wide, "subject_uid").assign(
+                pipeline=p, setting="64 ch 0.5-45 Hz 0-4 s"))
         log.info("split | 84%% setting | %s done, acc %.3f", p, tr.correct.mean())
     t = pd.concat(rows, ignore_index=True)
     return pd.concat([per_subject_split(g, "subject_uid", setting=s, pipeline=p)
@@ -196,6 +207,9 @@ def main(argv=None):
     ap.add_argument("--pipelines", nargs="+", default=list(PIPES))
     ap.add_argument("--part", choices=["sequence", "prev", "split", "all"], default="all")
     ap.add_argument("--main-run", default=MAIN_RUN)
+    ap.add_argument("--wide-pipelines", nargs="+", default=list(WIDE_PIPELINES),
+                    help='pipelines of the "84%%" setting')
+    ap.add_argument("--deep-seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--subjects", nargs="+", type=int, help="limit subjects (smoke test)")
     ap.add_argument("--cache-dir", default="cache/unified")
     ap.add_argument("--out", required=True)

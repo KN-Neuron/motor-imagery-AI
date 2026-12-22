@@ -87,7 +87,6 @@ def h3_window(root: Path) -> list[dict]:
     """H3: dropping 0-0.5 s costs more in PhysioNet (lateral cue) than in 2a/2b (central cue).
     Per subject: acc(0-4 s) - acc(0.5-4 s), cross-subject protocol, EEGNet; one-sided
     Mann-Whitney U, PhysioNet > 2a and 2b pooled (different subjects, so unpaired)."""
-    test = f"Mann-Whitney one-sided, {PRIMARY} drop PhysioNet > 2a+2b"
     try:
         phy = (per_subject(root / "window0_within_physionet", PRIMARY, "physionet")
                - per_subject(root / "within_bipolar3_highpass_physionet", PRIMARY, "physionet"))
@@ -96,10 +95,16 @@ def h3_window(root: Path) -> list[dict]:
                           for ds in BNCI])
     except FileNotFoundError:
         phy = bnci = pd.Series(dtype=float)
+    return [h3_test(phy, bnci)]
+
+
+def h3_test(phy: pd.Series, bnci: pd.Series) -> dict:
+    """The H3 test on per-subject window drops (also used by scripts/split_sensitivity.py)."""
+    test = f"Mann-Whitney one-sided, {PRIMARY} drop PhysioNet > 2a+2b"
     phy, bnci = phy.dropna().to_numpy(), bnci.dropna().to_numpy()
     if len(phy) < 2 or len(bnci) < 2:
-        return [_row("H3", "physionet vs bnci", test, len(phy) + len(bnci), np.nan,
-                     (np.nan, np.nan), np.nan, np.nan, "missing")]
+        return _row("H3", "physionet vs bnci", test, len(phy) + len(bnci), np.nan,
+                    (np.nan, np.nan), np.nan, np.nan, "missing")
     u = stats.mannwhitneyu(phy, bnci, alternative="greater")
     rbc = 2 * u.statistic / (len(phy) * len(bnci)) - 1          # rank-biserial for U
     diff = phy.mean() - bnci.mean()
@@ -107,8 +112,8 @@ def h3_window(root: Path) -> list[dict]:
     dof = se**4 / ((phy.var(ddof=1) / len(phy)) ** 2 / (len(phy) - 1)
                    + (bnci.var(ddof=1) / len(bnci)) ** 2 / (len(bnci) - 1))
     half = stats.t.ppf(0.975, dof) * se                          # Welch interval of the difference
-    return [_row("H3", "physionet vs bnci", test, len(phy) + len(bnci), float(diff),
-                 (diff - half, diff + half), float(rbc), float(u.pvalue))]
+    return _row("H3", "physionet vs bnci", test, len(phy) + len(bnci), float(diff),
+                (diff - half, diff + half), float(rbc), float(u.pvalue))
 
 
 def h4_hands_feet(root: Path) -> list[dict]:

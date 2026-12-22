@@ -106,7 +106,7 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
       Zrobione: `--deterministic`, `DETERMINISTIC=1` w skrypcie nocnym (AUDIT F11).
 - [ ] PhysioNet within-subject: brak sesji, możliwy podział po runach (np. R04 -> R08, R12) jako analog
       protokołu sesyjnego; decyzja, czy to potrzebne.
-- [ ] `docs/datasets.md:52-63`: wyniki opisane jako `highpass` przy 7-30 Hz to w praktyce brak usuwania EOG;
+- [x] `docs/datasets.md:52-63`: wyniki opisane jako `highpass` przy 7-30 Hz to w praktyce brak usuwania EOG;
       dopisać notę (liczb nie zmieniać).
 - [ ] (słaba hipoteza) `EOGRegression` dopasowywana bez filtru górnoprzepustowego: sprawdzić wpływ na
       danych proxy PhysioNet.
@@ -117,8 +117,9 @@ Zmiany (nowy klucz w configu, domyślnie dwie klasy, więc stare wyniki bez zmia
 - [x] Ablacja okna 0-4 s vs 0,5-4 s (faza `window`): test hipotezy bocznego bodźca w PhysioNet.
 
 - [x] `scripts/run_paper_night.sh` (seedy 0-4), uruchomione 2026-12-21 z `paper-frozen-v2`; faza `multiclass` nadal bez kodu.
-- [ ] Przejrzeć `status.tsv`, logi kroków z błędem, `eog_control/verdict.csv`.
-- [ ] Moc: przy 9 osobach (2a, 2b) Wilcoxon dwustronny nie zejdzie poniżej p = 2/512 ≈ 0,004; z korektą
+- [x] Przejrzeć `status.tsv`, logi kroków z błędem, `eog_control/verdict.csv`. Zrobione 2026-12-22: 152 kroki,
+      wszystkie rc 0, brak błędów w logach; kontrola EOG ma `summary.csv` zamiast `verdict.csv`.
+- [x] Moc: przy 9 osobach (2a, 2b) Wilcoxon dwustronny nie zejdzie poniżej p = 2/512 ≈ 0,004; z korektą
       Holma przy wielu porównaniach łatwo o brak istotności. Zrobione: cztery hipotezy w docs/paper/HYPOTHESES.md.
 
 ## 4. Tekst
@@ -173,4 +174,5 @@ Kolejność według zysku dla głównej tezy (zakłócenie oczne i uczciwa ewalu
       (np. ±2 pp) dla par typu EA vs z-score, highpass vs none; model mieszany z osobą jako efektem losowym.
       Zrobione: `scripts/equivalence_tests.py` (TOST ±2 pp, Holm, MDE hipotez, efekty zbiorcze per osoba
       zamiast modelu mieszanego, który się nie zbiegał).
-- [ ] **5.11 Wrażliwość na podział**: N-LNSO powtórzone z kilkoma ziarnami podziału na foldy (nie tylko treningu).
+- [x] **5.11 Wrażliwość na podział**: N-LNSO powtórzone z kilkoma ziarnami podziału na foldy (nie tylko treningu).
+      Zrobione: `scripts/split_sensitivity.py`, 10 ziaren, rozrzut średnich 0,65–1,42 pp, H3/H4 bez zmian.

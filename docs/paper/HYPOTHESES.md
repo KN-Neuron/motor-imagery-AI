@@ -429,3 +429,57 @@ A2, trafność na próbach naprzemiennych vs powtórzonych (PhysioNet, N-LNSO, 1
   i myli model; gdy strona się powtarza, ten sam ślad mu pomaga. To kolejny, niezależny dowód, że
   ten model czyta położenie wzroku (wolny sygnał, który przenosi się między próbami), a nie
   wyobrażenie ruchu. Przy kolejności losowej (zrównoważona) miałby 78,6% zamiast 76,1%.
+
+Uzupełnienie planu A2 (przed wynikiem): do konfiguracji „84%” dochodzi EEGNet (ziarna 0–2, trening
+jak w głównych runach: 50 epok, patience 10, weight decay 1e-4), bo to on dał pierwotne ~84%
+(`results/legacy_wideband`, 83,5%). Test w tej samej rodzinie Holma co reszta A2.
+
+### Wrażliwość na podział na foldy (TODO 5.11, plan przed analizą, 2026-12-22)
+
+N-LNSO losuje przydział osób do 5 foldów jednym ziarnem (`split_seed = 0` we wszystkich runach).
+Sprawdzamy, czy liczby i wnioski zależą od tego losowania: ziarna podziału 0–9, ziarno treningu 0.
+`scripts/split_sensitivity.py`, wyniki `results/split_sensitivity/`. Tylko PhysioNet i Stieger2021
+używają N-LNSO; 2a, 2b i Dreyer2023 mają podział sesyjny albo LOSO, bez losowania.
+
+- **Średnie grupowe** PhysioNet bipolar3 7–30 Hz 0,5–4 s (csp_lda_k2, ts_lr, eegnet) i „84%”
+  (binned-mean LDA, ts_lr): rozrzut średniej między ziarnami (min–max, SD) na tle 95% CI po osobach.
+  Kryterium (ustalone teraz): wniosek stabilny, jeśli rozrzut min–max średniej < 2 pp.
+- **Na osobę:** SD trafności osoby między ziarnami (część wariancji per osoba, która pochodzi z doboru
+  osób treningowych, a nie z danych testowych).
+- **H3 i H4 przy każdym ziarnie:** H3 (EEGNet, spadek PhysioNet z okna 0–4 s na 0,5–4 s vs 2a/2b;
+  część 2a/2b z LOSO bez zmian) i H4 (heog_lda, left/right vs hands/feet, 0,5–4 Hz, 0–4 s).
+  Wniosek stabilny, jeśli decyzja (istotne / nieistotne przy p < 0,05 bez korekty i przy
+  najostrzejszym progu Holma w rodzinie głównej, 0,05/6) jest taka sama przy wszystkich 10 ziarnach.
+
+### Naprzemienność klas: EEGNet w konfiguracji „84%” (2026-12-22)
+
+EEGNet, 64 kanały, 0,5–45 Hz, 0–4 s, N-LNSO, ziarna 0–2: **83,0%**, czyli pierwotne ~84%
+odtworzone w nowym pipeline. Próby powtórzone 88,6%, naprzemienne 81,1% (różnica 7,5 pp, CI 4,8–10,2,
+dwustronny Wilcoxon p = 8·10⁻⁷, 68 ze 105 osób); zrównoważona 84,8%, zawyżenie −1,8 pp (CI −2,6…−1,1).
+A2 (jednostronnie naprzemienne > powtórzone) niepotwierdzona, p_holm = 1. Ten sam wzorzec co u
+modelu liniowego na średnich amplitudach: model „84%” korzysta z położenia wzroku, które przenosi
+się z poprzedniej próby, a naprzemienność klas w PhysioNet obniża, a nie zawyża jego wynik.
+
+### Wrażliwość na podział na foldy: wyniki (2026-12-22)
+
+PhysioNet, ziarna podziału 0–9, ziarno treningu 0 (`results/split_sensitivity/`):
+
+| ustawienie | model | średnia | min–max | rozrzut | ½ CI po osobach | SD osoby między podziałami (mediana) |
+|---|---|---|---|---|---|---|
+| bipolar3 7–30 Hz 0,5–4 s | csp_lda_k2 | 62,9% | 62,5–63,4 | 0,85 pp | 2,4 pp | 1,8 pp |
+| | ts_lr | 63,1% | 62,8–63,5 | 0,70 pp | 2,5 pp | 1,8 pp |
+| | eegnet | 65,0% | 64,6–65,9 | 1,27 pp | 2,8 pp | 3,2 pp |
+| bipolar3 7–30 Hz 0–4 s | eegnet | 65,9% | 65,4–66,3 | 0,85 pp | 2,6 pp | 3,1 pp |
+| „84%” 64 kan. 0,5–45 Hz 0–4 s | śr. amplitud LDA | 76,5% | 76,0–77,4 | 1,42 pp | 2,4 pp | 3,3 pp |
+| | ts_lr | 61,5% | 60,9–62,3 | 1,33 pp | 2,1 pp | 5,3 pp |
+| H4: F7−F8 0,5–4 Hz 0–4 s | lewo/prawo | 77,1% | 76,8–77,4 | 0,65 pp | 2,3 pp | 1,6 pp |
+| | ręce/stopy | 49,9% | 49,3–50,7 | 1,35 pp | 1,5 pp | 5,4 pp |
+
+- **Kryterium spełnione:** rozrzut średniej między podziałami wynosi 0,65–1,42 pp, wszędzie
+  < 2 pp i mniej niż połowa przedziału ufności po osobach. Wyniki grupowe nie zależą od losowania
+  foldów.
+- **H4 istotna przy każdym z 10 ziaren:** efekt 26,7–28,1 pp, p ≤ 2·10⁻¹⁸ (próg 0,05/6). Przy ziarnie 0
+  wynik jest identyczny z testem konfirmacyjnym (27,64 pp), co potwierdza zgodność kodu.
+- **H3 nieistotna przy każdym ziarnie:** efekt −0,5…+0,3 pp, p = 0,15–0,82.
+- Trafność pojedynczej osoby zmienia się między podziałami o ok. 2–5 pp (SD), więcej przy EEGNet
+  i przy klasach słabo dekodowanych. Wyniki per osoba trzeba czytać z tym rozrzutem.
