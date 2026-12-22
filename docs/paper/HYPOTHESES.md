@@ -311,3 +311,28 @@ niż S1 z powodu referencji. Brak S1 przy 62 osobach osłabiłby interpretację 
   w ostatniej sekundzie przed ruszeniem kursora; w bloku góra/dół cały czas 49–50%. Uśrednione
   w osobach i próbach: wzrost odpowiada sakkadzie do bocznego celu w zmiennym czasie po jego
   pojawieniu się.
+
+### EEG w czasie i w pasmach (TODO 5.2, post hoc, 2026-12-22)
+
+`scripts/eeg_time_band.py`, wyniki `results/eeg_time_band/`. Bipolar3, csp_lda_k2 i ts_lr, protokoły
+z głównej analizy (sesyjny dla 2a, 2b, Dreyer2023; N-LNSO dla PhysioNet), 7–30 Hz, okna 0,5 s.
+
+Przebieg w czasie (filtr przyczynowy, ts_lr):
+
+| zbiór | −0,5…0 s | 0…0,5 s | 0,5…1 s | 1…1,5 s | 3,5…4 s |
+|---|---|---|---|---|---|
+| PhysioNet | 52,1% | 57,0% | 62,2% | 59,1% | 54,8% |
+| 2a | 49,6% | 54,7% | 67,9% | 67,2% | 52,5% |
+| 2b | 51,2% | 52,3% | 67,6% | 69,7% | 62,9% |
+| Dreyer2023 | 49,9% | 53,1% | 56,3% | 56,1% | 54,8% |
+
+- Szczyt EEG przypada na 0,5–1,5 s we wszystkich zbiorach. Filtr zero-fazowy daje prawie te same
+  liczby; w 7–30 Hz rozmycie (±0,8 s) nie zmienia obrazu przebiegu EEG.
+- **Przed wskazówką** EEG jest na poziomie losowym w 2a, 2b i Dreyer2023, ale **nie w PhysioNet:
+  52,1%, p_holm = 0,03** (oba modele).
+- Wyjaśnienie: w runach PhysioNet klasa kolejnej próby jest **przeciwna niż poprzedniej w 75,5%
+  przypadków** (4407 par kolejnych prób; 2a: 56%, Dreyer2023: 57%). Klasa jest więc częściowo
+  przewidywalna przed wskazówką z poprzedniej próby, przez jej ślad w EEG albo oczekiwanie badanego
+  (także oczekiwanie wzrokowe: osoba może spojrzeć na stronę następnego celu przed jego pokazaniem).
+  To dodatkowe źródło informacji niezwiązanej z wyobrażeniem ruchu w PhysioNet; wymaga opisu
+  w Methods i Discussion.
